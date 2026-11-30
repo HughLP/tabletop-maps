@@ -12295,7 +12295,7 @@ function showTokMenu(t,cx,cy){menuTok=t;const M=$('tokMenu');M.textContent='';ho
     delete c.pid;const q=sp.find(s=>Math.hypot(s[0]-t.x,s[1]-t.y)>1)||sp[0];[c.x,c.y]=snapTok(q[0],q[1],c.sz);V.tokens.push(c);tokChanged();hideTokMenu()};
   const rb=mkEl('button','sm danger','Remove');rb.onclick=()=>{V.tokens=V.tokens.filter(q=>q!==t);V.tpls=V.tpls.filter(T=>T.tok!==t.id);tokChanged();hideTokMenu();if(!$('tokPanel').hidden)renderTokPanel()};
   ar.append(du,rb);M.append(ar);
-  M.hidden=false;const r=M.getBoundingClientRect(),W=innerWidth,H=innerHeight;M.style.left=Math.max(8,Math.min(W-r.width-8,cx+12))+'px';M.style.top=Math.max(8,Math.min(H-r.height-8,cy-20))+'px';wake();draw()}
+  M.hidden=false;const r=M.getBoundingClientRect(),W=innerWidth,H=innerHeight,z=parseFloat(getComputedStyle(M).zoom)||1;M.style.left=Math.max(8,Math.min(W-r.width-8,cx+12))/z+'px';M.style.top=Math.max(8,Math.min(H-r.height-8,cy-20))/z+'px';wake();draw()}
 
 /* ---------- spell area panel ---------- */
 function renderTplPanel(){const P=$('tplPanel');P.textContent='';P.append(mkEl('h2',null,'Spell areas'));
@@ -12355,7 +12355,7 @@ window.addEventListener('drop',e=>{e.preventDefault();dragN=0;$('drop').hidden=t
    no unfound hidden objects or secret stairs; unfound secret doors are sent as the wall they sit in; only the
    tokens and spell areas the players can see. Each message that goes to the TV also goes to every remote
    player after this filtering (tvSend → rsFwd); the remote page reuses the TV renderer (ROLE 'tv' + RP). ---------- */
-const TME_VER='61';
+const TME_VER='61';/*v61.1*/
 const RS_PEER=()=>Object.assign({debug:0},window.TME_PEER||{});   // PeerJS server/ICE settings; tests point this at a local PeerServer
 const RS_KEY='tme-remote';
 RS={on:false,code:'',peer:null,pl:new Map(),fm:null,away:new Set(),stat:'',retry:0,rt:0,sentId:'',liveAt:0,liveT:0,liveM:null};
