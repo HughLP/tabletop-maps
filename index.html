@@ -688,7 +688,7 @@ if(TME_MODE==='viewer')document.title='Tabletop Map Viewer';
     <div class="row rsRow"><input id="rsLink" readonly aria-label="Join link for players"><button class="primary sm" id="rsCopy">Copy link</button></div>
     <p class="hint" id="rsStat">Works while this window stays open.</p>
     <div id="rsList" hidden></div>
-    <div class="row"><button class="sm" id="rsNew" title="Disconnect everyone and make a fresh link">New link</button></div>
+    <div class="row"><button class="sm" id="rsBring" title="Move every remote screen to what you're looking at">Bring players here</button><button class="sm" id="rsNew" title="Disconnect everyone and make a fresh link">New link</button></div>
   </div>
 <style>#rsBox{margin:2px 0 8px 26px}#rsBox .rsRow{gap:6px}#rsLink{flex:1;min-width:0;font:12px ui-monospace,monospace;padding:5px 7px;border-radius:6px;border:1px solid var(--line);background:#12141a;color:var(--text)}
 #rsList{display:flex;flex-direction:column;gap:4px;margin:4px 0 6px}.rsP{display:flex;align-items:center;gap:7px}.rsP .rsNm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -9384,11 +9384,11 @@ function setFog(on){state.fogOn=on;$('fogChk').checked=on}
    v20: one joined roof per building (wings meet in valleys, not stacked
    roofs), and hovering a roof hides it while the mouse is over it.
    ====================================================================== */
-const VKEY='tme-viewer-session';
+const VKEY=!window.TME_TV&&/^#join=/.test(location.hash)?'tme-remote-player':'tme-viewer-session';   // v61: a remote player's own settings
 const RPJ=window.TME_TV?null:/^#join=([a-z0-9]{6,40})$/i.exec(location.hash);
 let ROLE=(window.TME_TV||location.hash==='#tv'||RPJ)?'tv':'dm';   // v32: 'tv' = the players' screen, driven by the DM window
 const RP=RPJ?{code:RPJ[1].toLowerCase()}:null;   // v60: a remote player's screen (#join=<code>): the TV view, fed over the network
-var RS=null,RPS=null;const PICS=new Map();   // v60: remote screens host / player state; token pictures (token id → data URL)
+var RS=null,RPS=null;const PICS=new Map(),PRUL=new Map();   // v61 PRUL: players' live rulers   // v60: remote screens host / player state; token pictures (token id → data URL)
 //   // v32: 'tv' = the players' screen, driven by the DM window
 const OPENABLE=new Set(['door','doubledoor','irondoor']);
 const WINDOWS=new Set(['windowwall']);
@@ -9897,7 +9897,7 @@ function drawFrame(){
     for(const a of V.anims){const o=state.objects[a.i];if(!o)continue;const t=(now-a.t0)/trapKind(o).dur;if(t>=1&&!a.done){a.done=true;V.sprung.add(a.i);fin=true}
       vg.save();floorClip(vg);trapFX(vg,o,t,a.seed);vg.restore()}
     vg.setTransform(1,0,0,1,0,0);if(fin)setTimeout(finishTraps,30);if(V.anims.some(a=>!a.done))draw()}
-  wxSky(vg,s,dpr,shx,shy,now);windWater(vg,s,dpr,shx,shy,now);wlFrame(vg,s,dpr,shx,shy,now);windAir(vg,s,dpr,shx,shy,now);wxAir(vg,s,dpr,shx,shy,now);windKeepGoing(wAnim);wxKeepGoing(wxMov);vg.setTransform(s,0,0,s,panX*dpr+shx,panY*dpr+shy);drawTable(vg,s);vg.setTransform(1,0,0,1,0,0);
+  wxSky(vg,s,dpr,shx,shy,now);windWater(vg,s,dpr,shx,shy,now);wlFrame(vg,s,dpr,shx,shy,now);windAir(vg,s,dpr,shx,shy,now);wxAir(vg,s,dpr,shx,shy,now);edgeMask(vg,s,dpr,shx,shy);windKeepGoing(wAnim);wxKeepGoing(wxMov);vg.setTransform(s,0,0,s,panX*dpr+shx,panY*dpr+shy);drawTable(vg,s);vg.setTransform(1,0,0,1,0,0);
   if(SPARKS.length){vg.setTransform(s,0,0,s,panX*dpr,panY*dpr);drawSparks(vg,now,s);vg.setTransform(1,0,0,1,0,0)}
   if(dmOn()){vg.setTransform(s,0,0,s,panX*dpr,panY*dpr);state.objects.forEach((o,i)=>{if(isTrap(o))drawTrapMarker(vg,o,s,i===hoverTrap,V.sprung.has(i))});state.objects.forEach((o,i)=>{if(o.type==='caveentry'&&!V.open.has(i)&&doorShown(i))drawCaveMarker(vg,o,s,i===hoverDoor)});vSecretMarks(vg,s);vHidMarks(vg,s);vg.setTransform(1,0,0,1,0,0);
     if(hoverHid>=0&&hoverTrap<0){const o=state.objects[hoverHid];if(o&&o.hid&&hidOK(o))hidBadge(vg,(panX+o.x*zoom)*dpr,(panY+o.y*zoom)*dpr,dpr,(V.found.has(hoverHid)?'Hide again: ':'Spotted it? Reveal: ')+STAMPS[o.type].name)}
@@ -9985,7 +9985,7 @@ function sndBus(k){const A=SFX_CTX;if(!SND_MASTER||SND_MASTER.context!==A){SND_M
   if(!SND_BUS[k]){const g=A.createGain();g.gain.value=sndGain(k);g.connect(SND_MASTER);SND_BUS[k]=g}return SND_BUS[k]}
 function sndApply(){const A=SFX_CTX;if(!A||!SND_MASTER)return;const t=A.currentTime,set=(g,v)=>{g.gain.cancelScheduledValues(t);g.gain.setTargetAtTime(v,t,.04)};
   set(SND_MASTER,SND.master.v);for(const k in SND_BUS)set(SND_BUS[k],sndGain(k));if(AMB.sub)for(const k in AMB.sub)for(const g of AMB.sub[k])set(g,sndGain(k))}
-function sfxCtx(){if(!SFX_ON||ROLE==='tv')return null;try{SFX_CTX=SFX_CTX||new(window.AudioContext||window.webkitAudioContext)();if(SFX_CTX.state==='suspended')SFX_CTX.resume()}catch(e){return null}return SFX_CTX}
+function sfxCtx(){if(!SFX_ON||(ROLE==='tv'&&!RP))return null;try{SFX_CTX=SFX_CTX||new(window.AudioContext||window.webkitAudioContext)();if(SFX_CTX.state==='suspended')SFX_CTX.resume()}catch(e){return null}return SFX_CTX}
 let NOISE_BUF=null,BROWN_BUF=null,VERB_IR=null;
 // loopable noise: generated a little long, then the start is cross-faded with the overhang so the loop has no click
 function noiseBuf(A,brown){if(brown?BROWN_BUF:NOISE_BUF)return brown?BROWN_BUF:NOISE_BUF;const sr=A.sampleRate,n=sr*4,x=Math.floor(sr*.25),raw=new Float32Array(n+x);let l=0;
@@ -10080,7 +10080,7 @@ function ambStop(){AMB.gen++;const A=SFX_CTX,b=AMB.bus,s=AMB.srcs;AMB.bus=null;A
   setTimeout(()=>{for(const x of s)try{x.stop()}catch(e){}try{b.disconnect()}catch(e){}},900)}
 function ambLevel(){return .35}
 let ambWait=false;
-function ambRefresh(){ambStop();try{LVL_WET=V.loaded&&levelSound().under?.35:.08}catch(e){}if(!SND.amb.on||!SFX_ON||ROLE==='tv'||!V.loaded)return;const A=sfxCtx();if(!A)return;
+function ambRefresh(){ambStop();try{LVL_WET=V.loaded&&levelSound().under?.35:.08}catch(e){}if(!SND.amb.on||!SFX_ON||(ROLE==='tv'&&!RP)||!V.loaded)return;const A=sfxCtx();if(!A)return;
   if(A.state!=='running'){if(!ambWait){ambWait=true;const go=()=>{ambWait=false;removeEventListener('pointerdown',go,true);removeEventListener('keydown',go,true);
       try{A.resume().then(()=>{if(!AMB.bus)ambRefresh()})}catch(e){}};addEventListener('pointerdown',go,true);addEventListener('keydown',go,true)}return}
   const gen=AMB.gen,P=levelSound(),r=Math.random,bus=A.createGain();bus.gain.value=0;bus.connect(sndBus('amb'));bus.gain.linearRampToValueAtTime(ambLevel(),A.currentTime+2.5);AMB.bus=bus;
@@ -10270,7 +10270,7 @@ function restore(skipMap){try{const s=JSON.parse(localStorage.getItem(VKEY)||'nu
   syncGridUI();
   $('stickyChk').checked=V.sticky;$('hideUiChk').checked=V.hideUi;$('diagSel').value=V.diag;$('animChk').checked=ANIM_ON;sndSync();
   if(!skipMap&&s&&m&&openMap(m,s.name,s)){libId=s.libId||null;return true}}catch(e){}return false}
-const saveOpts=()=>{if(ROLE==='tv')return;tvPush();try{localStorage.setItem(VKEY+'-opts',JSON.stringify({sticky:V.sticky,hideUi:V.hideUi,sound:SFX_ON,snd:SND,anim:ANIM_ON,screens:V.screens,diag:V.diag,grid:{opacity:gridLook.opacity,width:gridLook.width}}))}catch(e){}};
+const saveOpts=()=>{if(ROLE==='tv'&&!RP)return;tvPush();try{localStorage.setItem(VKEY+'-opts',JSON.stringify({sticky:V.sticky,hideUi:V.hideUi,sound:SFX_ON,snd:SND,anim:ANIM_ON,screens:V.screens,diag:V.diag,grid:{opacity:gridLook.opacity,width:gridLook.width}}))}catch(e){}};
 
 /* ---------- Grid look: per screen (localStorage), never part of the map file ---------- */
 function syncGridUI(){$('gDark').value=gridLook.opacity;$('gDarkV').textContent=Math.round(gridLook.opacity*100)+'%';$('gWidth').value=gridLook.width;$('gWidthV').textContent=gridLook.width+'px'}
@@ -10654,7 +10654,7 @@ function drawTpl(g,s,T,preview,ghost,bare){const O=tplOrigin(T);if(!O)return;con
   else if(T.sh==='emanation'){const h=(O.t?Math.max(.5,O.t.sz/2):.5)*CELL;g.roundRect(O.x-h-Lr,O.y-h-Lr,2*(h+Lr),2*(h+Lr),Lr)}
   g.stroke();g.setLineDash([]);
   if(T.sh!=='emanation'){g.fillStyle=col;g.beginPath();g.arc(O.x,O.y,4/s,0,TAU);g.fill()}
-  if(!ghost&&s*CELL>=14){const nmT=T.nm||fxName(T),txt=(nmT?nmT+' · ':'')+T.ft+' ft';g.font='600 '+(12/s).toFixed(3)+'px "IBM Plex Sans",system-ui,sans-serif';g.textBaseline='middle';g.textAlign='left';
+  if(!ghost&&s*CELL>=14){const nmT=T.nm||fxName(T),txt=(nmT?nmT+' · ':'')+T.ft+' ft'+(T.by?' · '+T.by:'');g.font='600 '+(12/s).toFixed(3)+'px "IBM Plex Sans",system-ui,sans-serif';g.textBaseline='middle';g.textAlign='left';
     const w=g.measureText(txt).width+12/s,h=20/s,bx=O.x+8/s,by=O.y+8/s;g.globalAlpha=.92;g.fillStyle='rgba(22,24,30,.9)';g.beginPath();g.roundRect(bx,by,w,h,5/s);g.fill();g.globalAlpha=1;g.fillStyle=col;g.fillText(txt,bx+6/s,by+h/2+.5/s)}
   g.restore()}
 // on the players' screen an area shows only if its origin (or the creature it spreads from) is somewhere they can see
@@ -11211,8 +11211,8 @@ function wlReset(){WL.list=[];WL.groups=[];WL.specs=[];WL.H=null;WL.masks=null;W
   WL.fly=now+wlRr(4,14)*1000/WL.amt;WL.bat=now+wlRr(8,20)*1000;WL.leaf=now;const sg=WL.sig;setTimeout(()=>{if(WL.sig===sg)wlMasks(H,sg)},60)}
 // what hides animals: tree crowns and bushes (land animals walk under them), boats, jetties, lily pads… (fish swim under them)
 function wlMasks(H,sig){const ppc=Math.max(6,Math.min(20,Math.floor(2048/Math.max(H.C,H.R)))),W=H.C*ppc,Hh=H.R*ppc,k=ppc/CELL;
-  const mk=f=>{const c=document.createElement('canvas');c.width=W;c.height=Hh;const g=c.getContext('2d');g.setTransform(k,0,0,k,0,0);const sv=ANIM_T;ANIM_T=ANIM_STILL;
-    for(const o of state.objects){const d=STAMPS[o.type];if(!d||!f(o,d))continue;try{drawObj(g,o,1,ppc)}catch(e){}}ANIM_T=sv;
+  const mk=f=>{const c=document.createElement('canvas');c.width=W;c.height=Hh;const g=c.getContext('2d');g.setTransform(k,0,0,k,0,0);const sv=ANIM_T,sw=SWAY_ON;ANIM_T=ANIM_STILL;SWAY_ON=false;
+    for(const o of state.objects){const d=STAMPS[o.type];if(!d||!f(o,d))continue;try{drawObj(g,o,1,ppc)}catch(e){}}ANIM_T=sv;SWAY_ON=sw;
     const im=g.getImageData(0,0,W,Hh),a=im.data,bit=new Uint8Array(W*Hh);for(let i=3,j=0;i<a.length;i+=4,j++){a[i]=a[i]>150?255:0;bit[j]=a[i]?1:0}g.putImageData(im,0,0);c.bit=bit;return c};
   try{WL.masks={k,W,Hh,canopy:mk(o=>(SND_TREE[o.type]||0)>=.2&&o.type!=='fern'&&o.type!=='sapling'),cover:mk(o=>WL_HIDE.has(o.type)),sig}}catch(e){WL.masks=null}draw()}
 
@@ -11351,7 +11351,7 @@ function wlRevealed(old,H){const fresh=[];for(let r=0;r<V.vis.length;r++)if(V.vi
     else if(wlR()<.35*WL.amt&&(H.under||H.store.length)){const near=H.L.wallF.filter(i=>RG.reg[i]===r);if(near.length){const q=wlCellPt(H,wlPick(near));const c=wlNew('rat',q.x,q.y,{vr:wlR()*2|0});c.st='walk';const T=wlTarget(c,H,3);if(T){c.tx=T.x;c.ty=T.y;c.tt=3}}}}}
 
 /* ---------- sounds (DM computer only, Wildlife slider) ---------- */
-function wlSnd(kind,c,n){if(!kind||ROLE==='tv')return;const now=performance.now();if(now-(WL.sndAt[kind]||0)<900)return;WL.sndAt[kind]=now;if(c&&!cellVisible(c.x,c.y))return;
+function wlSnd(kind,c,n){if(!kind||(ROLE==='tv'&&!RP))return;const now=performance.now();if(now-(WL.sndAt[kind]||0)<900)return;WL.sndAt[kind]=now;if(c&&!cellVisible(c.x,c.y))return;
   const K=sfxKit(.5,.15,'wildlife');if(!K)return;const r=Math.random;
   if(kind==='flutter'){const m=Math.min(14,4+(n||4)*1.2);for(let i=0;i<m;i++){const t=i*.035+r()*.05;K.noise(t,.05,1400+r()*1600,1.1,'bandpass',.18*(1-i/m*.6))}for(let i=0;i<2+(r()*3|0);i++){const t=r()*.4,f=3200+r()*1800;K.tone(t,.07,f,.05,{f2:f*1.25})}}
   else if(kind==='caw'){for(let i=0;i<2+(r()*2|0);i++){const t=i*.38+r()*.08,f=480+r()*80;K.tone(t,.24,f,.09,{type:'sawtooth',f2:f*.82});K.noise(t,.22,1300,2.2,'bandpass',.08)}for(let i=0;i<8;i++)K.noise(i*.04,.05,1200+r()*1000,1,'bandpass',.12)}
@@ -11476,18 +11476,18 @@ function wlDraw(vg,s,dpr,shx,shy,list,now){const v=viewRect(),pad=CELL*2,inV=c=>
   const mood=(state.mood&&state.mood.type)||'none',ta=WL_TA[mood],tint=ta?WL_TINT[mood].replace('A',(ta*Math.min(1,state.mood.strength==null?1:+state.mood.strength)).toFixed(3)):null;
   const fogOK=c=>!state.fogOn||fogRev.has(Math.floor(c.x/CELL)+','+Math.floor(c.y/CELL));
   const show=c=>inV(c)&&(c.L==='h'||c.L==='c'||c.st==='roof'&&fogOK(c)||cellVisible(c.x,c.y)&&!isSolidCell(Math.floor(c.x/CELL),Math.floor(c.y/CELL))),px=s*CELL;
-  const by={w:[],s:[],g:[],a:[],f:[],h:[],c:[],r:[]};let n=0;
+  const by={w:[],s:[],g:[],a:[],f:[],h:[],c:[],r:[],p:[]};let n=0;
   for(const c of list){if(!show(c))continue;if(!(c.rest&&c.st==='shelter'))n++;if(c.k==='ripple'){by.r.push(c);continue}let L=c.L||(WLC[c.k]&&WLC[c.k].L)||'a';if(c.k==='bird'&&(c.z||0)<.25&&c.st!=='pass')L='g';
     if(c.k==='fish'&&px<14)continue;if(px<6&&L!=='c'&&L!=='h'&&!WL_BIG.has(c.k))continue;
-    if(L==='w'||L==='g'||L==='s'){const big=WL_BIG.has(c.k),h=wlHidden(c,L==='w'?['cover','canopy']:['canopy'],big);if(big?h>.5:h>0)continue;c.fade=big&&h?1-h*.6:1}else c.fade=1;
+    c.fade=1;if((L==='g'||L==='s')&&(c.st==='perch'||c.st==='roof'))L='p';   // v61: cut out by crowns/roofs below instead of hidden by their middle
     (by[L]||by.a).push(c)}
   const grd=by.s.concat(by.g).sort((a,b)=>a.y-b.y),air=by.a.concat(by.h).sort((a,b)=>(a.z||0)-(b.z||0));
   // one layer for every creature: drawn straight onto the screen, or (with mood lighting) on a scratch canvas that takes the mood's tint
-  const body=by.w.length+by.r.length+grd.length+air.length;
+  const body=by.w.length+by.r.length+grd.length+air.length+by.p.length;
   if(body){let g=vg,A=null;if(tint){A=vScratch('wl',view.width,view.height);g=A.getContext('2d');g.setTransform(1,0,0,1,0,0);g.globalCompositeOperation='source-over';g.globalAlpha=1;g.clearRect(0,0,A.width,A.height)}
     g.setTransform(s,0,0,s,panX*dpr+shx,panY*dpr+shy);
-    for(const c of by.w){g.globalAlpha=c.fade;wlArt(g,c,now)}g.globalAlpha=1;for(const c of by.r)wlRippleArt(g,c);
-    for(const c of grd){g.globalAlpha=c.fade;wlArt(g,c,now)}g.globalAlpha=1;
+    wlLayer(g,'wlw',by.w,['cover','canopy'],false,s,dpr,shx,shy,now,by.r);wlLayer(g,'wlg',grd,['canopy'],true,s,dpr,shx,shy,now,null);
+    for(const c of by.p.sort((a,b)=>a.y-b.y))wlArt(g,c,now);
     for(const c of air)wlShadow(g,c);for(const c of air)wlArt(g,c,now);
     g.setTransform(1,0,0,1,0,0);if(A){g.globalCompositeOperation='source-atop';g.fillStyle=tint;g.fillRect(0,0,A.width,A.height);g.globalCompositeOperation='source-over';vg.drawImage(A,0,0)}}
   if(by.f.length){vg.setTransform(s,0,0,s,panX*dpr+shx,panY*dpr+shy);vg.globalCompositeOperation='lighter';for(const c of by.f)wlFirefly(vg,c,now);vg.globalCompositeOperation='source-over';vg.setTransform(1,0,0,1,0,0)}
@@ -11919,7 +11919,7 @@ function wxKeepGoing(moving){if(!ANIM_ON||dmStill())return;if(moving||WXP.length
 
 /* ---------- sound: rain hiss loop and thunder, on the Weather row of the Sound panel (off by default) ---------- */
 let WXA=null;
-function wxSound(){if(ROLE==='tv')return;const r=wxRainy()+WX.c.storm*.6,want=SFX_ON&&sndGain('weather')>0&&V.loaded&&!wxUnder()&&r>.02;
+function wxSound(){if(ROLE==='tv'&&!RP)return;const r=wxRainy()+WX.c.storm*.6,want=SFX_ON&&sndGain('weather')>0&&V.loaded&&!wxUnder()&&r>.02;
   if(!want){if(WXA){const X=WXA;WXA=null;try{X.g.gain.setTargetAtTime(0,X.A.currentTime,.6);setTimeout(()=>{try{X.src.stop();X.g.disconnect()}catch(e){}},3000)}catch(e){}}return}
   const A=sfxCtx();if(!A||A.state!=='running')return;
   if(!WXA||WXA.A!==A){const src=A.createBufferSource();src.buffer=noiseBuf(A,false);src.loop=true;const hp=A.createBiquadFilter();hp.type='highpass';hp.frequency.value=900;
@@ -12106,6 +12106,7 @@ function drawTable(g,s){const L=ROLE==='tv'?(LIVE||{}):{ruler:RULER,drag:DRAG,tp
   drawTokens(g,s,L.drag,live?tpls.concat([live]):tpls);
   if(L.drag){const t=tokById(L.drag.id);if(t&&(ROLE==='dm'||tokPlayers(t,L.drag.to[0],L.drag.to[1])))drawMeasure(g,s,[L.drag.from,L.drag.to],'#ffd66e')}
   if(L.ruler)drawMeasure(g,s,rulerPts(L.ruler),'#ffd66e');
+  for(const R of PRUL.values())if(R.lv===state.cur&&R.pts)drawMeasure(g,s,R.pts,'#9fd27a');   // v61: players' rulers
   if(L.fxd){const T=V.tpls.find(q=>q.id===L.fxd.id);if(T&&T.lv===state.cur&&tplVisible(T))drawMeasure(g,s,[L.fxd.from,L.fxd.to],fxCol(T),true)}
   drawPings(g,s);
   if(ROLE==='dm'&&V.lockTv&&TV.linked)drawTvRect(g,s)}
@@ -12136,8 +12137,8 @@ function tvOnDm(m){if(m.t==='hello'){TV.linked=true;TV.size=m.size||TV.size;tvSy
 function tvSyncAll(){if(ROLE!=='dm')return;if(!V.loaded){tvSend({t:'nomap'});return}tvSend({t:'map',id:TV.mapId,raw:V.raw,name:V.name});for(const[id,d]of PICS)tvSend({t:'pic',id,d,tvOnly:1});tvPushNow();tvView(true);liveSend()}
 let tvPushT=0;function tvPush(){if(ROLE!=='dm')return;clearTimeout(tvPushT);tvPushT=setTimeout(tvPushNow,25)}
 function tvSnap(){return{id:TV.mapId,lvl:state.cur,found:[...V.found],open:[...V.open],sprung:[...V.sprung],seeds:[...V.seed],entered:[...V.entered],seen:[...V.seen],manual:[...V.manual],
-  fog:state.fogOn?[...fogRev]:null,dark:V.dark,sticky:V.sticky,grid:!!state.grid.show,look:{opacity:gridLook.opacity,width:gridLook.width},anim:ANIM_ON,diag:V.diag,tokens:V.tokens,tpls:V.tpls,scars:V.scars||[],wind:windPack(),wx:wxPack()}}
-function tvPushNow(){clearTimeout(tvPushT);if(ROLE==='dm'&&V.loaded)tvSend({t:'state',s:tvSnap()})}
+  fog:state.fogOn?[...fogRev]:null,dark:V.dark,sticky:V.sticky,grid:!!state.grid.show,look:{opacity:gridLook.opacity,width:gridLook.width},anim:ANIM_ON,diag:V.diag,tokens:V.tokens,tpls:V.tpls,scars:V.scars||[],wind:windPack(),wx:wxPack(),cb:cbPub()}}
+function tvPushNow(){clearTimeout(tvPushT);if(ROLE==='dm'&&V.loaded)cbSync();if(ROLE==='dm'&&V.loaded)tvSend({t:'state',s:tvSnap()})}
 let tvViewT=0,tvViewAt=0;
 function tvView(force){if(ROLE!=='dm'||!V.loaded||(V.lockTv&&!force))return;const go=()=>{tvViewAt=performance.now();TV.view=viewRect();tvSend({t:'view',r:TV.view})};
   clearTimeout(tvViewT);if(force||performance.now()-tvViewAt>45)go();else tvViewT=setTimeout(go,45)}
@@ -12146,7 +12147,8 @@ function liveSend(){if(ROLE!=='dm')return;const go=()=>{liveAt=performance.now()
 // TV side
 const tvSize=()=>({w:view.clientWidth,h:view.clientHeight});
 function tvOnTv(m){TV.linked=true;
-  if(m.t==='pic'){picSet(m.id,m.d);draw()}
+  if(m.t==='pic'){picSet(m.id,m.d);cbRender();draw()}
+  else if(m.t==='prul'){if(m.pts)PRUL.set(m.k,{pts:m.pts,lv:m.lv});else PRUL.delete(m.k);draw()}
   else if(m.t==='map'){if(m.id!==TV.mapId||!V.loaded){TV.mapId=m.id;TV.sig='';TV.openSig='';tvOpenMap(m.raw,m.name)}}
   else if(m.t==='wind'){windRecv(m.w)}
   else if(m.t==='wx'){wxRecv(m.w)}
@@ -12166,7 +12168,7 @@ function tvFitRect(r){if(!r||!r.w||!r.h)return;const cw=view.clientWidth,ch=view
 function tvPut(S){V.found=new Set(S.found||[]);V.open=new Set(S.open||[]);V.sprung=new Set(S.sprung||[]);V.seed=new Map(S.seeds||[]);V.entered=new Set(S.entered||[]);V.seen=new Set(S.seen||[]);V.manual=new Set(S.manual||[]);
   if(Array.isArray(S.fog)){fogRev=new Set(S.fog);fogVer++}V.dark=!!S.dark}
 let tvGoing=false;
-function tvApply(S){if(tvGoing){TV.pend=S;return}
+function tvApply(S){if(tvGoing){TV.pend=S;return}cbRecv(S.cb||null);
   V.tokens=Array.isArray(S.tokens)?S.tokens:[];V.tpls=Array.isArray(S.tpls)?S.tpls:[];{const ns=Array.isArray(S.scars)?S.scars:[],ids=new Set(ns.map(x=>x.id));for(const k of[...SCARC.keys()])if(!ids.has(k))SCARC.delete(k);V.scars=ns}V.sticky=!!S.sticky;ANIM_ON=S.anim!==false;if(S.wind)windRecv(S.wind);if(S.wx)wxRecv(S.wx);if(S.diag)V.diag=S.diag;
   if(S.lvl!==state.cur&&lvHas(S.lvl)){tvLevel(S);return}
   const grid=!!S.grid!==!!state.grid.show,look=!!S.look&&(S.look.opacity!==gridLook.opacity||S.look.width!==gridLook.width);
@@ -12240,7 +12242,7 @@ function numbered(base,n){const re=new RegExp('^'+base.replace(/[.*+?^${}()|[\]\
   if(n===1&&!same.length)return[base];let max=0;same.forEach(t=>{const m=t.nm.match(re);if(m[1])max=Math.max(max,+m[1]);else{t.nm=base+' 1';max=Math.max(max,1)}});
   return Array.from({length:n},(_,j)=>base+' '+(max+j+1))}
 
-function renderTokPanel(){const P=$('tokPanel');P.textContent='';
+function renderTokPanel(){const P=$('tokPanel');P.textContent='';cbPanelRow(P);
   P.append(mkEl('h2',null,'Party'));
   const nr=mkEl('div','row'),ni=mkEl('input');ni.type='text';ni.value=PARTY.name;ni.maxLength=40;ni.style.flex='1';ni.setAttribute('aria-label','Party name');ni.onchange=()=>{PARTY.name=ni.value.trim()||'My party';saveParty()};nr.append(ni);P.append(nr);
   const list=mkEl('div','mems');if(!PARTY.members.length)list.append(mkEl('p','hint','No party members yet. Add them below, or load a party file.'));
@@ -12353,7 +12355,7 @@ window.addEventListener('drop',e=>{e.preventDefault();dragN=0;$('drop').hidden=t
    no unfound hidden objects or secret stairs; unfound secret doors are sent as the wall they sit in; only the
    tokens and spell areas the players can see. Each message that goes to the TV also goes to every remote
    player after this filtering (tvSend → rsFwd); the remote page reuses the TV renderer (ROLE 'tv' + RP). ---------- */
-const TME_VER='60';
+const TME_VER='61';
 const RS_PEER=()=>Object.assign({debug:0},window.TME_PEER||{});   // PeerJS server/ICE settings; tests point this at a local PeerServer
 const RS_KEY='tme-remote';
 RS={on:false,code:'',peer:null,pl:new Map(),fm:null,away:new Set(),stat:'',retry:0,rt:0,sentId:'',liveAt:0,liveT:0,liveM:null};
@@ -12404,7 +12406,8 @@ function rsData(ctx,d){const p=ctx.pl;
   if(d.t==='move'||d.t==='drag'){const t=tokById(p.tok);if(!t||d.id!==t.id||!V.loaded||!isFinite(d.x)||!isFinite(d.y))return;   // only their own token
     const x=Math.max(0,Math.min(state.cols*CELL,+d.x)),y=Math.max(0,Math.min(state.rows*CELL,+d.y));
     if(d.t==='drag'){if(ptr&&ptr.mode==='tok')return;DRAG={id:t.id,from:[t.x,t.y],to:snapTok(x,y,t.sz)};liveSend();draw();return}
-    if(DRAG&&DRAG.id===t.id){DRAG=null;liveSend()}const[sx,sy]=snapTok(x,y,t.sz);t.x=sx;t.y=sy;tokChanged();return}}
+    if(DRAG&&DRAG.id===t.id){DRAG=null;liveSend()}const[sx,sy]=snapTok(x,y,t.sz);t.x=sx;t.y=sy;tokChanged();return}
+  if(!V.loaded)return;try{rsAct(p,d)}catch(e){console.error(e)}}
 async function rsJoin(ctx,d){const pid=String(d.pid||'');if(!/^[a-z0-9]{12,40}$/.test(pid)){try{ctx.c.close()}catch(e){}return}
   if(String(d.ver)!==TME_VER){try{ctx.c.send({t:'end',why:'version'})}catch(e){}setTimeout(()=>{try{ctx.c.close()}catch(e){}},400);return}
   ctx.pl={pending:1};   // ignore anything else until the join is done
@@ -12428,18 +12431,25 @@ function rsSpot(){const P=V.tokens.filter(t=>t.k==='p'&&t.lv===state.cur);
 function rsWelcome(p){if(!p.conn)return;if(!V.loaded){rsTo(p,{t:'welcome',ver:TME_VER,tok:p.tok,name:p.name});rsTo(p,{t:'nomap'});return}
   const t=rsEnsure(p);rsTo(p,{t:'welcome',ver:TME_VER,tok:t.id,name:p.name});
   for(const q of V.tokens)if(q.pic&&PICS.has(q.id))rsTo(p,{t:'pic',id:q.id,d:PICS.get(q.id)});
-  const F=rsMap();p.mapSig=F.sig;rsTo(p,{t:'map',id:TV.mapId,raw:F.text,name:V.name,lvl:state.cur});rsTo(p,{t:'state',s:rsState(tvSnap())})}
+  const F=rsMap();p.mapSig=F.sig;rsTo(p,{t:'map',id:TV.mapId,raw:F.text,name:V.name,lvl:state.cur});rsTo(p,{t:'state',s:rsLvState(rsLvOf(p),tvSnap())});rsTo(p,{t:'goto',r:TV.view||viewRect(),lv:state.cur})}
 function rsMapsOut(){const F=rsMap();for(const p of RS.pl.values())if(p.on&&p.mapSig!==F.sig){p.mapSig=F.sig;rsTo(p,{t:'map',id:TV.mapId,raw:F.text,name:V.name,lvl:state.cur})}return F}
 // every message for the TV also goes to the remote players, filtered
 function rsFwd(m){if(m.tvOnly||!rsOn())return;
   switch(m.t){
     case'map':if(TV.mapId!==RS.sentId){RS.sentId=TV.mapId;RS.fm=null;for(const p of RS.pl.values())if(p.on)rsWelcome(p)}return;
-    case'state':{if(!V.loaded)return;for(const p of RS.pl.values())if(p.on&&!tokById(p.tok))rsEnsure(p);rsMapsOut();rsAll({t:'state',s:rsState(m.s)});return}
+    case'state':{if(!V.loaded)return;for(const p of RS.pl.values())if(p.on&&!tokById(p.tok))rsEnsure(p);rsMapsOut();const by=new Map();
+      for(const p of RS.pl.values())if(p.on){const L=rsLvOf(p);if(!by.has(L))by.set(L,[]);by.get(L).push(p)}
+      for(const[L,ps]of by){let st=null;try{st=rsLvState(L,m.s)}catch(e){console.error(e)}if(st)for(const p of ps)rsTo(p,{t:'state',s:st})}return}
     case'live':{clearTimeout(RS.liveT);RS.liveM=m;const go=()=>{RS.liveAt=performance.now();const L={...RS.liveM};
-        if(L.drag){const t=tokById(L.drag.id);if(!t||!(t.k==='p'||tokPlayers(t,L.drag.to[0],L.drag.to[1])))L.drag=null}if(L.tpl&&!rsTplVis(L.tpl))L.tpl=null;rsAll(L)};
+        if(L.drag){const t=tokById(L.drag.id);if(!t||!(t.k==='p'||tokPlayers(t,L.drag.to[0],L.drag.to[1])))L.drag=null}if(L.tpl&&!rsTplVis(L.tpl))L.tpl=null;rsToLv(state.cur,L)};
       if(performance.now()-RS.liveAt>75)go();else RS.liveT=setTimeout(go,75);return}
-    case'trap':{const F=rsMapsOut(),ix=F.idx[state.cur];if(ix&&ix.has(m.i))rsAll({...m,i:ix.get(m.i)});return}
-    case'spark':case'ping':case'wl':case'wind':case'wx':case'wxf':case'nomap':case'pic':rsAll(m);return}}
+    case'trap':{const F=rsMapsOut(),ix=F.idx[state.cur];if(ix&&ix.has(m.i))rsToLv(state.cur,{...m,i:ix.get(m.i)});return}
+    case'spark':case'ping':case'wl':rsToLv(state.cur,m);return;
+    case'prul':rsToLv(m.lv,m);return;
+    case'view':{clearTimeout(RS.vwT);const go=()=>{RS.vwAt=performance.now();rsAll({t:'goto',r:m.r,lv:state.cur})};if(performance.now()-(RS.vwAt||0)>250)go();else RS.vwT=setTimeout(go,250);return}
+    case'wind':case'wx':case'wxf':case'nomap':case'pic':rsAll(m);return}}
+function rsToLv(L,m){for(const p of RS.pl.values())if(p.on&&rsLvOf(p)===L)rsTo(p,m)}
+function rsLvOf(p){const t=p.tok&&tokById(p.tok);return t?t.lv:state.cur}
 // the players' copy of the map (all levels). Cached until something hidden is found, sprung or re-armed.
 function rsMap(){const lvF=n=>{if(n===state.cur)return{f:V.found,s:V.sprung,sd:V.seed};const L=(V.lvs||{})[n]||{};return{f:new Set(L.found||[]),s:new Set(L.sprung||[]),sd:new Map(L.seeds||[])}};
   const L={...state.lv,[state.cur]:lvOut()},ks=Object.keys(L).map(Number).sort((a,b)=>a-b);
@@ -12466,7 +12476,7 @@ function rsPack(L){const z=L[0]||lvBlank(0),others=Object.keys(L).map(Number).fi
     ...(others.length?{levels:Object.fromEntries(others.map(n=>[n,lvPack(L[n])]))}:{}),...(nm.length?{levelNames:Object.fromEntries(nm.map(k=>[k,state.lvNames[k]]))}:{}),...(state.cur?{lvl:state.cur}:{})})}
 function rsTplVis(T){const O=tplOrigin(T);if(!O)return false;if(O.t)return tokPlayers(O.t,O.x,O.y);
   for(const[dx,dy]of[[-1,-1],[1,-1],[-1,1],[1,1]]){const x=O.x+dx*2,y=O.y+dy*2;if(!isSolidCell(Math.floor(x/CELL),Math.floor(y/CELL))&&cellVisible(x,y))return true}return false}
-function rsState(S){const ix=rsMap().idx[state.cur]||new Map(),mp=a=>(a||[]).filter(i=>ix.has(i)).map(i=>ix.get(i));
+function rsState(S){const ix=(RS.fm&&RS.fm.idx[state.cur])||new Map(),mp=a=>(a||[]).filter(i=>ix.has(i)).map(i=>ix.get(i));
   return{...S,found:[],open:mp(S.open),sprung:mp(S.sprung),seeds:(S.seeds||[]).filter(e=>ix.has(e[0])).map(e=>[ix.get(e[0]),e[1]]),
     tokens:(S.tokens||[]).filter(t=>t.k==='p'||tokPlayers(t)),tpls:(S.tpls||[]).filter(T=>T.lv===state.cur&&rsTplVis(T))}}
 function rsRemove(p){rsTo(p,{t:'end',why:'removed'});const c=p.conn;setTimeout(()=>{try{c&&c.close()}catch(e){}},400);
@@ -12479,39 +12489,231 @@ function rsSyncUI(){const ck=$('rsChk');if(!ck)return;ck.checked=RS.on;$('rsBox'
   for(const p of ps){const row=mkEl('div','rsP'),av=mkEl('span','rsAv'),d=PICS.get(p.tok);
     if(d){const im=document.createElement('img');im.src=d;im.alt='';av.appendChild(im)}else av.textContent=tokInitials(p.name);
     const live=p.on&&!RS.away.has(p.tok),dot=mkEl('span','rsDot'+(live?' on':''));dot.title=live?'Connected':'Disconnected';
-    const nm=mkEl('span','rsNm',p.name),rm=mkEl('button','sm','Remove');rm.title='Disconnect '+p.name+' and take their token off the map';
+    const pl=rsLvOf(p),nm=mkEl('span','rsNm',p.name+(V.loaded&&pl!==state.cur?' · level '+lvNum(pl):'')),rm=mkEl('button','sm','Remove');rm.title='Disconnect '+p.name+' and take their token off the map';
     rm.onclick=()=>{if(!confirmTwice(rm,'Click again to remove'))return;rsRemove(p)};row.append(av,dot,nm,rm);L.appendChild(row)}}
 function rsCopy(){const v=rsLink(),ok=()=>toast('Link copied. Send it to your players.');
   if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(v).then(ok,()=>{$('rsLink').select();try{document.execCommand('copy');ok()}catch(e){}});else{$('rsLink').select();try{document.execCommand('copy');ok()}catch(e){}}}
 function rsBootDm(){const ck=$('rsChk');if(!ck)return;
   ck.onchange=e=>{if(e.target.checked){rsStart(true);toast('Remote screens on. Copy the link and send it to your players.')}else{rsStop('ended');toast('Remote screens off. Everyone was disconnected and the link no longer works.')}};
   $('rsCopy').onclick=rsCopy;$('rsLink').onfocus=e=>e.target.select();
+  $('rsBring').onclick=()=>{if(!V.loaded)return;rsAll({t:'goto',r:viewRect(),lv:state.cur,bring:1});toast('Moved every remote screen to your view.')};
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&rsOn()&&RS.hidAt&&!RS.hidTold){RS.hidTold=1;toast('Keep this tab visible during remote play: browsers slow down hidden tabs.')}if(document.hidden)RS.hidAt=Date.now()});
   $('rsNew').onclick=()=>{if(!confirmTwice($('rsNew'),'Click again: everyone is disconnected'))return;rsStop('newlink');rsStart(true);toast('New link made. Everyone was disconnected; send them the new link.')};
   const sv=rsLoad();if(sv.on&&sv.code)rsStart(false);else rsSyncUI()}
 
-/* ----- player side (#join=<code>): the TV view plus a small toolbar. Only their own token can be moved. ----- */
-if(RP)RPS={peer:null,conn:null,pid:'',name:'',pic:null,tok:null,ended:false,joined:false,tries:0,rt:0,lastRx:0,raw:'',centered:false,drag:null,dragAt:0,ptr:null,needAt:0};
+
+/* ---------- v61: other levels. A remote player can be on a different level from the DM. To answer questions about
+   that level (what can the players there see, which room do the stairs arrive in) the DM window briefly swaps that
+   level in, works it out and swaps its own level back, all in one go with nothing drawn in between. ---------- */
+const RS_RG=new WeakMap();let RS_CUR=null;   // the DM's own level while another level is swapped in
+function rsWith(n,fn,save){if(n===state.cur)return fn();const d=state.lv[n];if(!d)return undefined;
+  const cur=state.cur,K=['bg','terrain','elev','mood','objects','fogOn'],VK=['vis','dim','found','open','entered','seen','manual','sprung','seed'],S0={},V0={},F0=fogRev,FV=fogVer,RG0=RG,live=lvOut();
+  for(const k of K)S0[k]=state[k];for(const k of VK)V0[k]=V[k];
+  try{RS_CUR=cur;state.lv[cur]=live;delete state.lv[n];state.cur=n;for(const k of K)state[k]=d[k];fogRev=new Set(d.fogRev||[]);
+    const rg=RS_RG.get(d.objects);if(rg&&rg.terr===d.terrain)RG=rg;else{buildRegions();RG.terr=d.terrain;RS_RG.set(d.objects,RG)}
+    V.found=new Set();V.sprung=new Set();V.seed=new Map();V.open=new Set();V.seen=new Set();V.entered=new Set();V.manual=new Set([...RG.outside,...startRegions()]);
+    const L=V.lvs&&V.lvs[n];if(L)vLvPut(L);computeVisible();const r=fn();if(save){V.lvs=V.lvs||{};V.lvs[n]=vLvGet()}return r}
+  finally{RS_CUR=null;state.lv[n]=d;delete state.lv[cur];state.cur=cur;for(const k of K)state[k]=S0[k];fogRev=F0;fogVer=FV;RG=RG0;for(const k of VK)V[k]=V0[k]}}
+// the players' state for level n (the DM's own level comes straight from the live state)
+function rsLvState(n,S){if(n===state.cur)return rsState(S);
+  return rsWith(n,()=>rsState({...S,lvl:n,found:[...V.found],open:[...V.open],sprung:[...V.sprung],seeds:[...V.seed],entered:[...V.entered],seen:[...V.seen],manual:[...V.manual],fog:state.fogOn?[...fogRev]:null}))}
+// player object index → DM object index, per level
+function rsInv(n){const F=RS.fm;if(!F||!F.idx[n])return null;F.inv=F.inv||{};if(!F.inv[n]){const m=new Map();for(const[i,j]of F.idx[n])m.set(j,i);F.inv[n]=m}return F.inv[n]}
+// Table rule: players only open, close or use something when their token is right next to it
+function rsReach(t,o,edge){const cells=tokCells(t),d=STAMPS[o.type],a=o.rot*Math.PI/180,ca=Math.cos(a),sa=Math.sin(a);
+  if(edge){const hl=(d.w||1)*(o.len||1)*o.scale*CELL/2,ax=o.x-ca*hl,ay=o.y-sa*hl,bx=o.x+ca*hl,by=o.y+sa*hl,L2=(bx-ax)**2+(by-ay)**2;
+    return cells.some(([cx,cy])=>{const px=(cx+.5)*CELL,py=(cy+.5)*CELL,u=L2?Math.max(0,Math.min(1,((px-ax)*(bx-ax)+(py-ay)*(by-ay))/L2)):0;return Math.hypot(px-(ax+u*(bx-ax)),py-(ay+u*(by-ay)))<=CELL*.75})}
+  const hw=d.w*o.scale*CELL*(o.len||1)/2,hh=d.h*o.scale*CELL/2,ex=hw*Math.abs(ca)+hh*Math.abs(sa),ey=hw*Math.abs(sa)+hh*Math.abs(ca);
+  return cells.some(([cx,cy])=>Math.abs((cx+.5)*CELL-o.x)<=ex+CELL*.8&&Math.abs((cy+.5)*CELL-o.y)<=ey+CELL*.8)}
+const rsMsg=(p,m)=>rsTo(p,{t:'msg',m});
+const RS_SH=new Set(SHAPES.map(s=>s[0]));
+function rsAct(p,d){const t=tokById(p.tok);if(!t)return;const L=t.lv,now=Date.now();
+  if(d.t==='use'){const inv=rsInv(L),i=inv&&inv.get(+d.i);if(i===undefined)return;
+    const go=rsWith(L,()=>rsUse(p,t,i,{x:+d.x||0,y:+d.y||0}),L!==state.cur);if(go&&go.tg!==undefined)rsTravel(p,t,L,go);else if(L!==state.cur)tokChanged();return}
+  if(d.t==='ping'){if(now-(p.pingAt||0)<450||!isFinite(d.x)||!isFinite(d.y))return;p.pingAt=now;const x=Math.max(0,Math.min(state.cols*CELL,+d.x)),y=Math.max(0,Math.min(state.rows*CELL,+d.y));
+    if(L===state.cur){addPing(x,y);pingSfx();tvSend({t:'ping',x,y})}else rsToLv(L,{t:'ping',x,y});return}
+  if(d.t==='ruler'){let pts=null;if(Array.isArray(d.pts)&&d.pts.length>=2&&d.pts.length<=40)pts=d.pts.slice(0,40).map(q=>[Math.max(0,Math.min(state.cols*CELL,+q[0]||0)),Math.max(0,Math.min(state.rows*CELL,+q[1]||0))]);
+    if(pts)PRUL.set(t.id,{pts,lv:L});else PRUL.delete(t.id);const m={t:'prul',k:t.id,pts,lv:L};if(L===state.cur)tvSend(m);else rsToLv(L,m);draw();return}
+  if(d.t==='spell'){rsSpell(p,t,d.T);return}
+  if(d.t==='spellDel'){const T=V.tpls.find(q=>q.id===d.id);if(!T||T.own!==t.id)return;V.tpls=V.tpls.filter(q=>q!==T);removeScar(T.id);tokChanged();if(!$('tplPanel').hidden)renderTplPanel();return}
+  if(d.t==='init'){cbInit(t.id,d.v);return}
+  if(d.t==='endturn'){if(CB.started&&CB.ord[CB.pos]&&CB.ord[CB.pos].id===t.id)cbNext();return}}
+// a door, window, tent curtain, chest or stairs clicked by a player. Runs with the player's level swapped in.
+function rsUse(p,t,i,pt){const o=state.objects[i];if(!o)return null;const D=STAMPS[o.type]||{};
+  const door=CLICK.has(o.type)&&o.type!=='caveentry',shelter=!!D.shelter,chest=CHESTS.has(o.type),link=isLink(o);
+  if(!door&&!shelter&&!chest&&!link)return null;if(secretHid(i))return null;   // secrets are found by the DM, not by clicking
+  if(door&&!doorShown(i))return null;
+  if((chest||link||shelter)&&V.dark){const r=regionAt(o.x,o.y);if(r>=0&&!(V.vis&&V.vis[r])&&!shelter)return null}
+  if(!rsReach(t,o,door)){rsMsg(p,'You’re not close enough to '+(link?'use that.':'open that.'));return null}
+  if(link){const tg=linkTarget(o,pt);if(tg===undefined)return null;const P=lvPartner(o,tg);return{tg,up:tg>state.cur,P,type:o.type}}
+  const here=RS_CUR===null;
+  if(door||shelter){if(here){toggleDoor(i);return null}if(V.open.has(i))V.open.delete(i);else V.open.add(i);computeVisible();return null}
+  if(chest){if(here){toggleChest(i);return null}if(V.open.has(i))V.open.delete(i);else V.open.add(i);return null}
+  return null}
+// only that player's token goes; the room they arrive in lights up on that level
+function rsTravel(p,t,from,go){const tg=go.tg,here=tg===state.cur;
+  rsWith(tg,()=>{const sp=freeSpots(go.P.x,go.P.y,1,new Set([t]))[0],[x,y]=snapTok(sp[0],sp[1],t.sz);t.lv=tg;t.x=x;t.y=y;
+    const r=regionAt(go.P.x,go.P.y);if(r>=0)V.manual.add(r);if(go.P.hid){const fi=state.objects.indexOf(go.P);if(fi>=0)V.found.add(fi)}computeVisible()},!here);
+  if(here)refreshState(true);else tokChanged();rsSyncUI()}
+// a spell area from a player: cones, lines and emanations start at their token; the rest anywhere they can see
+function rsSpell(p,t,T){if(!T||typeof T!=='object'||!RS_SH.has(T.sh))return;const ft=Math.round(+T.ft/5)*5;if(!(ft>=5&&ft<=300))return;
+  const w=Math.max(5,Math.min(60,Math.round((+T.w||5)/5)*5)),dmg=typeof T.dmg==='string'&&DMGC[T.dmg]?T.dmg:'other',fx=typeof T.fx==='string'&&FX[T.fx]?T.fx:null,nm=String(T.nm||'').slice(0,40);
+  let x=+T.x,y=+T.y;const ang=isFinite(+T.ang)?+T.ang:0;const atTok=T.sh==='cone'||T.sh==='line'||T.sh==='emanation';
+  if(atTok){x=t.x;y=t.y}else{if(!isFinite(x)||!isFinite(y))return;x=Math.max(0,Math.min(state.cols*CELL,x));y=Math.max(0,Math.min(state.rows*CELL,y));
+    const ok=rsWith(t.lv,()=>{for(const[dx,dy]of[[0,0],[-1,-1],[1,-1],[-1,1],[1,1]]){const X=x+dx*2,Y=y+dy*2;if(!isSolidCell(Math.floor(X/CELL),Math.floor(Y/CELL))&&cellVisible(X,Y))return true}return false});
+    if(!ok){rsMsg(p,'You can’t see that spot.');return}}
+  const N={id:tokId(),lv:t.lv,sh:T.sh,x,y,ang:T.sh==='emanation'?0:ang,ft,w,dmg,nm,by:p.name,own:t.id};if(fx)N.fx=fx;if(T.sh==='emanation')N.tok=t.id;
+  if(t.lv===state.cur){fxSound(N);fxFire(N)}V.tpls.push(N);addScar(N);tokChanged();if(!$('tplPanel').hidden)renderTplPanel()}
+// v61 sounds for remote screens: the animals' calls happen in the DM window, so they're passed on (players play them themselves)
+{const wl0=wlSnd,at={};wlSnd=function(k,c,n){wl0(k,c,n);if(ROLE==='dm'&&k&&c&&rsOn()){const now=performance.now();if(now-(at[k]||0)<900)return;at[k]=now;rsToLv(state.cur,{t:'wls',k,x:c.x,y:c.y,n})}}}
+
+/* ---------- v61: combat & the initiative tracker. Start combat (Tokens panel): remote players are asked for their
+   initiative, party tokens at the table get a box on the DM screen, every monster/NPC rolls its own 1\u201320. Hidden
+   monsters roll but stay out of the queue (and off every players' screen) until they're seen. A queue of round
+   token icons across the top of every screen: whoever's turn it is on the left, larger; End turn sends them to the
+   far right. Ties are settled at random once. Monsters placed or revealed mid-combat join where their number belongs. ---------- */
+const CB={on:false,started:false,round:1,ord:[],pos:0,wait:[],need:new Map(),rx:null};
+const cbCmp=(a,b)=>(b.init-a.init)||(b.tb-a.tb);
+const cbRoll=()=>1+Math.floor(Math.random()*20);
+const cbVis=t=>t.lv===state.cur&&tokPlayers(t);
+const cbRemote=id=>RS&&[...RS.pl.values()].find(p=>p.tok===id);
+const cbTracked=id=>CB.ord.some(e=>e.id===id)||CB.wait.some(e=>e.id===id)||CB.need.has(id);
+const cbDead=t=>(t.cond||[]).includes('dead');
+function cbStart(){if(!V.loaded){toast('Open a map first.');return}Object.assign(CB,{on:true,started:false,round:1,ord:[],pos:0,wait:[],need:new Map()});
+  for(const t of V.tokens){if(cbDead(t))continue;if(t.lv!==state.cur&&!cbRemote(t.id))continue;
+    if(t.k==='p')CB.need.set(t.id,1);else{const e={id:t.id,init:cbRoll(),tb:Math.random()};(cbVis(t)?CB.ord:CB.wait).push(e)}}
+  if(!CB.need.size)cbGo();cbChanged();toast(CB.need.size?'Combat started. Waiting for initiative rolls; type the table players’ rolls in the box at the top.':'Combat started.')}
+function cbGo(){CB.started=true;CB.ord.sort(cbCmp);CB.pos=0;CB.round=1}
+function cbInsert(e){if(!CB.started){CB.ord.push(e);return}let j=CB.ord.findIndex(o=>cbCmp(e,o)<0);if(j<0)j=CB.ord.length;CB.ord.splice(j,0,e);if(CB.ord.length>1&&j<=CB.pos)CB.pos++}
+function cbInit(id,v){if(!CB.on||!CB.need.has(id))return;v=Math.round(+v);if(!isFinite(v))return;v=Math.max(-10,Math.min(60,v));CB.need.delete(id);
+  cbInsert({id,init:v,tb:Math.random()});if(!CB.started&&!CB.need.size)cbGo();cbChanged()}
+function cbStartNow(){if(CB.on&&!CB.started){cbGo();cbChanged()}}
+function cbEndCombat(){Object.assign(CB,{on:false,started:false,round:1,ord:[],pos:0,wait:[],need:new Map()});cbChanged();toast('Combat over.')}
+function cbNext(){if(!CB.started||!CB.ord.length)return;CB.pos++;if(CB.pos>=CB.ord.length){CB.pos=0;CB.round++}cbChanged()}
+// keep the queue in step with the map: gone tokens leave, new monsters roll, hidden ones join once seen
+function cbSync(){if(ROLE!=='dm'||!CB.on||!V.loaded)return;const ids=new Set(V.tokens.map(t=>t.id));let ch=false;
+  for(let j=CB.ord.length-1;j>=0;j--){if(!ids.has(CB.ord[j].id)){CB.ord.splice(j,1);if(j<CB.pos)CB.pos--;ch=true}}if(CB.pos>=CB.ord.length)CB.pos=0;
+  CB.wait=CB.wait.filter(e=>ids.has(e.id));for(const id of[...CB.need.keys()])if(!ids.has(id))CB.need.delete(id);
+  for(const t of V.tokens){if(cbTracked(t.id)||cbDead(t))continue;if(t.lv!==state.cur&&!cbRemote(t.id))continue;ch=true;
+    if(t.k==='p')CB.need.set(t.id,1);else{const e={id:t.id,init:cbRoll(),tb:Math.random()};if(cbVis(t))cbInsert(e);else CB.wait.push(e)}}
+  for(const e of CB.wait.slice()){const t=tokById(e.id);if(t&&cbVis(t)){CB.wait=CB.wait.filter(q=>q!==e);cbInsert(e);ch=true}}
+  if(!CB.started&&CB.on&&!CB.need.size){cbGo();ch=true}if(ch)cbRender()}
+function cbChanged(){cbSync();cbRender();if(ROLE==='dm'){tvPush();if(!$('tokPanel').hidden)renderTokPanel()}}
+// what every screen gets: the queue in turn order (current first), no hidden monsters, no numbers
+function cbPub(){if(!CB.on)return null;const n=CB.ord.length,q=[];if(CB.started)for(let k=0;k<n;k++){const e=CB.ord[(CB.pos+k)%n],t=tokById(e.id);if(t)q.push({id:t.id,nm:t.nm||'',k:t.k,col:t.col||null,pic:t.pic?1:0})}
+  return{st:CB.started?1:0,r:CB.round,q,need:[...CB.need.keys()]}}
+function cbRecv(c){CB.rx=c||null;cbRender()}
+function cbAv(e,big){const d=mkEl('div','cbI'+(big?' cur':''));const K=KIND[e.k]||KIND.m,pic=PICS.get(e.id);d.style.background=e.col||K.col;d.style.borderColor=K.ring;
+  if(pic){const im=document.createElement('img');im.src=pic;im.alt='';d.append(im)}else d.append(mkEl('span',null,tokInitials(e.nm)));d.title=e.nm;d.dataset.id=e.id;return d}
+function cbRender(){let B=$('cbBar');const dm=ROLE==='dm',P=dm?cbPub():CB.rx;
+  if(!B){B=mkEl('div');B.id='cbBar';document.body.appendChild(B)}
+  const show=!!(P&&(P.st||dm));B.hidden=!show;document.body.classList.toggle('cbOn',show);
+  if(RP)rpInitPrompt(P);if(!show){B.textContent='';if(dm)cbDlg(null);return}
+  const before=new Map();if(!dm)for(const el of B.querySelectorAll('.cbI'))before.set(el.dataset.id,el.getBoundingClientRect().left);
+  B.textContent='';const row=mkEl('div','cbRow');
+  if(P.st){const rd=mkEl('div','cbRd',(dm?'':'')+'Round '+P.r);row.append(rd);
+    P.q.forEach((e,k)=>{const d=cbAv(e,k===0);if(dm){const E=CB.ord.find(q=>q.id===e.id);if(E){const b=mkEl('b','cbN',String(E.init));d.append(b)}}row.append(d)});
+    const cur=P.q[0];const nm=mkEl('div','cbNm',cur?cur.nm+(dm||!RP||cur.id!==RPS.tok?'':' (you)'):'');B.append(row,nm);
+    if(dm){const eb=mkEl('button','cbBtn','End turn');eb.title='End '+(cur?cur.nm:'this')+'’s turn';eb.onclick=cbNext;row.append(eb);
+      if(CB.wait.length){const w=mkEl('div','cbWait');w.append(mkEl('span',null,'Hidden:'));for(const e of CB.wait.slice().sort(cbCmp)){const t=tokById(e.id);if(!t)continue;const a=cbAv({id:t.id,nm:t.nm,k:t.k,col:t.col},false);a.append(mkEl('b','cbN',String(e.init)));a.title=t.nm+' (hidden, rolled '+e.init+')';w.append(a)}B.append(w)}}
+    else if(RP&&cur&&cur.id===RPS.tok){const eb=mkEl('button','cbBtn','End turn');eb.onclick=()=>{rpSend({t:'endturn'});eb.disabled=true};row.append(eb)}}
+  else{row.append(mkEl('div','cbRd','Rolling initiative…'));B.append(row)}
+  if(dm)cbDlg(P);
+  if(before.size&&!matchMedia('(prefers-reduced-motion: reduce)').matches)for(const el of B.querySelectorAll('.cbI')){const x0=before.get(el.dataset.id);if(x0===undefined)continue;const dx=x0-el.getBoundingClientRect().left;
+    if(Math.abs(dx)>1){el.style.transition='none';el.style.transform=`translateX(${dx}px)`;requestAnimationFrame(()=>{el.style.transition='transform .35s ease';el.style.transform=''})}}}
+// DM: who still needs an initiative number (table players: type their roll; remote players: theirs comes in, or type it)
+function cbDlg(P){let D=$('cbDlg');if(!P||!CB.need.size){if(D)D.hidden=true;return}if(!D){D=mkEl('div');D.id='cbDlg';document.body.appendChild(D)}D.hidden=false;
+  if(D.contains(document.activeElement))return;D.textContent='';D.append(mkEl('h3',null,'Initiative'));
+  for(const id of CB.need.keys()){const t=tokById(id);if(!t)continue;const r=mkEl('div','cbNeed'),rp=cbRemote(id),inp=mkEl('input');inp.type='number';inp.min=-10;inp.max=60;inp.placeholder=rp?'…':'roll';inp.setAttribute('aria-label','Initiative for '+t.nm);
+    inp.onkeydown=e=>{if(e.key==='Enter'&&inp.value!=='')cbInit(id,inp.value)};inp.onchange=()=>{if(inp.value!=='')cbInit(id,inp.value)};
+    r.append(mkEl('span',null,t.nm+(rp?' (asked on their screen)':'')),inp);D.append(r)}
+  const a=mkEl('div','row');if(!CB.started){const sn=mkEl('button','sm primary','Start now');sn.title='Start without the missing rolls; they join when their number comes in';sn.onclick=cbStartNow;a.append(sn)}
+  const ec=mkEl('button','sm','End combat');ec.onclick=cbEndCombat;a.append(ec);D.append(a)}
+// the Start / End combat row at the top of the Tokens panel
+function cbPanelRow(P){const r=mkEl('div','row');const b=mkEl('button','sm '+(CB.on?'':'primary'),CB.on?'End combat':'Start combat');
+  b.onclick=()=>{if(CB.on)cbEndCombat();else cbStart();renderTokPanel()};r.append(b,mkEl('span','hint',CB.on?(CB.started?'Round '+CB.round:'Waiting for initiative…'):'Everyone rolls initiative; the turn order shows at the top of every screen.'));P.append(mkEl('h2',null,'Combat'),r)}
+{const st=document.createElement('style');st.textContent=`
+#cbBar{position:fixed;left:50%;top:10px;transform:translateX(-50%);width:max-content;z-index:8;display:flex;flex-direction:column;align-items:center;gap:4px;pointer-events:none;font:13px 'IBM Plex Sans',system-ui,sans-serif;color:#f3dcab;max-width:96vw}
+body:not(.tv) #cbBar{top:64px}
+#cbBar .cbRow{display:flex;align-items:center;gap:6px;background:rgba(20,22,28,.86);border:1px solid #3a4150;border-radius:40px;padding:5px 10px;pointer-events:auto;overflow-x:auto;max-width:96vw}
+#cbBar .cbRd{font-weight:600;white-space:nowrap;margin-right:4px;color:#c9c3b2}
+#cbBar .cbI{position:relative;flex:none;width:34px;height:34px;border-radius:50%;border:2.5px solid #e8f5d8;display:flex;align-items:center;justify-content:center;overflow:hidden;color:#fff8ea;font-weight:700;font-size:12px;box-shadow:0 0 0 1.5px #14110c}
+#cbBar .cbI.cur{width:50px;height:50px;font-size:16px;box-shadow:0 0 0 2px #14110c,0 0 0 5px #f3c76a,0 0 14px #f3c76a;margin-right:6px}
+#cbBar .cbI img{width:100%;height:100%;object-fit:cover}
+#cbBar .cbN{position:absolute;right:-2px;bottom:-2px;background:#14110c;color:#f3dcab;font-size:10px;line-height:1;padding:2px 3px;border-radius:6px}
+#cbBar .cbNm{background:rgba(20,22,28,.86);border-radius:8px;padding:2px 10px;font-weight:600}
+#cbBar .cbBtn{pointer-events:auto;font:600 13px 'IBM Plex Sans',system-ui,sans-serif;padding:8px 14px;border-radius:20px;border:1px solid #c99a4b;background:#c99a4b;color:#1a1408;cursor:pointer;white-space:nowrap;margin-left:6px}
+#cbBar .cbWait{display:flex;align-items:center;gap:5px;opacity:.55;pointer-events:auto;font-size:12px}#cbBar .cbWait .cbI{width:24px;height:24px;font-size:9px}
+#cbDlg{position:fixed;top:140px;left:50%;transform:translateX(-50%);z-index:9;background:#1c1f26;border:1px solid #323845;border-radius:10px;padding:10px 14px;color:#e6e2d6;font:13px 'IBM Plex Sans',system-ui,sans-serif;min-width:260px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+#cbDlg h3{margin:0 0 8px;font:600 15px Cinzel,Georgia,serif;color:#f3dcab}#cbDlg .cbNeed{display:flex;align-items:center;gap:8px;justify-content:space-between;margin:4px 0}#cbDlg input{width:64px;font:inherit;padding:4px 6px;border-radius:6px;border:1px solid #3a4150;background:#12141a;color:#fff}
+#cbDlg .row{display:flex;gap:6px;margin-top:8px}`;document.head.appendChild(st)}
+
+/* ---------- v61: trees, roofs and anything else that hangs over the map edge are trimmed at the border ---------- */
+function edgeMask(g,s,dpr,shx,shy){g.setTransform(1,0,0,1,0,0);const x0=panX*dpr+shx,y0=panY*dpr+shy,x1=x0+state.cols*CELL*s,y1=y0+state.rows*CELL*s,W=view.width,H=view.height;g.globalAlpha=1;g.fillStyle='#000';
+  if(x0>0)g.fillRect(0,0,x0,H);if(x1<W)g.fillRect(x1,0,W-x1,H);if(y0>0)g.fillRect(0,0,W,y0);if(y1<H)g.fillRect(0,y1,W,H-y1)}
+/* ---------- v61: animals are covered by tree crowns and roofs where they overlap them (not just when their middle is underneath).
+   Walking, swimming and grazing animals are drawn on their own layer and the crowns / roofs / boats are cut out of it;
+   birds perched in trees or on roofs, and anything flying, stay on top. ---------- */
+let WLR={key:'',c:null};
+function wlRoofMask(M){if(!RG||!V.dark)return null;const on=[];RG.buildings.forEach((b,bi)=>{if(roofUp(bi)&&bldSeen(bi))on.push(bi)});
+  const rs=state.roofs!==false?state.objects.filter(o=>STAMPS[o.type]&&STAMPS[o.type].roof&&stampRoofUp(o)&&stampSeen(o)):[];
+  if(!on.length&&!rs.length)return null;const key=M.sig+'|'+on.join(',')+'|'+rs.length+'|'+(RG.nR);if(WLR.key===key&&WLR.c&&WLR.rg===RG)return WLR.c;
+  const c=document.createElement('canvas');c.width=M.W;c.height=M.Hh;const g=c.getContext('2d'),k=M.k,e=CELL*.18;g.fillStyle='#000';
+  for(const bi of on)for(const q of RG.buildings[bi].cells||[]){const x=Array.isArray(q)?q[0]:q.x,y=Array.isArray(q)?q[1]:q.y;g.fillRect((x*CELL-e)*k,(y*CELL-e)*k,(CELL+2*e)*k,(CELL+2*e)*k)}
+  for(const o of rs){const d=STAMPS[o.type];g.save();g.translate(o.x*k,o.y*k);g.rotate(o.rot*Math.PI/180);const w=d.w*o.scale*CELL*(o.len||1)*k,h=d.h*o.scale*CELL*k;g.fillRect(-w/2,-h/2,w,h);g.restore()}
+  const a=g.getImageData(0,0,c.width,c.height).data,bit=new Uint8Array(c.width*c.height);for(let i=3,j=0;i<a.length;i+=4,j++)bit[j]=a[i]>150?1:0;c.bit=bit;
+  WLR={key,c,rg:RG};return c}
+// each animal that overlaps a crown / roof / boat is drawn on a small canvas with the cover cut out; the rest straight onto the screen
+function wlLayer(g,name,list,keys,roof,s,dpr,shx,shy,now,ripples){const M=WL.masks&&WL.masks.sig===WL.sig?WL.masks:null;
+  g.setTransform(s,0,0,s,panX*dpr+shx,panY*dpr+shy);if(ripples)for(const c of ripples)wlRippleArt(g,c);if(!list.length)return;
+  if(!M){for(const c of list)wlArt(g,c,now);return}
+  const R=roof?wlRoofMask(M):null,masks=keys.map(k=>M[k]).filter(Boolean);if(R)masks.push(R);const k=M.k,MW=M.W,MH=M.Hh;
+  for(const c of list){const r=CELL*(WL_BIG.has(c.k)?.95:.4)*(c.sc||1),x0=Math.max(0,Math.floor((c.x-r)*k)),y0=Math.max(0,Math.floor((c.y-r)*k)),x1=Math.min(MW-1,Math.ceil((c.x+r)*k)),y1=Math.min(MH-1,Math.ceil((c.y+r)*k));
+    let cov=0,tot=0;for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){tot++;const j=y*MW+x;for(const m of masks)if(m.bit[j]){cov++;break}}
+    if(!cov){wlArt(g,c,now);continue}if(cov===tot)continue;
+    const px=Math.ceil(2*r*s)+2,C=vScratch(name,px,px),x=C.getContext('2d');x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='source-over';x.globalAlpha=1;x.clearRect(0,0,px,px);
+    const ox=(c.x-r)*s,oy=(c.y-r)*s;x.setTransform(s,0,0,s,-(c.x-r)*s,-(c.y-r)*s);wlArt(x,c,now);x.globalCompositeOperation='destination-out';
+    for(const m of masks)x.drawImage(m,(c.x-r)*k,(c.y-r)*k,2*r*k,2*r*k,c.x-r,c.y-r,2*r,2*r);
+    x.globalCompositeOperation='source-over';g.setTransform(1,0,0,1,0,0);g.drawImage(C,ox+panX*dpr+shx,oy+panY*dpr+shy);g.setTransform(s,0,0,s,panX*dpr+shx,panY*dpr+shy)}}
+
+/* ----- player side (#join=<code>): the TV view plus a toolbar. Players move only their own token, open doors, windows
+   and chests and use stairs when standing right next to them, cast spell areas, measure, ping, follow the DM's view,
+   roll initiative and end their turn. Every action is a request; the DM window checks it and applies it. ----- */
+if(RP)RPS={peer:null,conn:null,pid:'',name:'',pic:null,tok:null,ended:false,joined:false,tries:0,rt:0,lastRx:0,raw:'',centered:false,drag:null,dragAt:0,ptr:null,needAt:0,
+  mode:'move',dm:null,tplSeen:null,myLv:null,spell:{nm:'Fireball',sh:'sphere',ft:20,w:5,dmg:'fire',fx:null},aim:null,rulAt:0,initSent:false};
+const RP_DMV=3;   // DM View shows when the player's view is more than this many squares from the DM's (or zoomed 1.5× differently)
 function rpTvSend(m){if(m&&m.t==='hello'&&RPS.conn&&Date.now()-RPS.needAt>2000){RPS.needAt=Date.now();rpSend({t:'need'})}}
 function rpSend(m){const c=RPS.conn;if(c&&c.open)try{c.send(m)}catch(e){}}
-function rpBoot(){document.body.classList.add('tv','rp');document.title='Join the table \u00b7 Tabletop Map Viewer';SFX_ON=false;ambStop();$('startCard').hidden=true;$('tvCard').hidden=true;$('mapName').hidden=true;
+function rpBoot(){document.body.classList.add('tv','rp');document.title='Join the table · Tabletop Map Viewer';ambStop();$('startCard').hidden=true;$('tvCard').hidden=true;$('mapName').hidden=true;
+  try{const o=JSON.parse(localStorage.getItem(VKEY+'-opts')||'{}');SFX_ON=typeof o.sound==='boolean'?o.sound:true;sndLoad(o)}catch(e){SFX_ON=true}
   rpUI();let ss=null;try{ss=JSON.parse(sessionStorage.getItem('tme-rp-'+RP.code)||'null')}catch(e){}
   if(ss&&/^[a-z0-9]{12,40}$/.test(ss.pid||'')&&ss.name){RPS.pid=ss.pid;RPS.name=ss.name;RPS.pic=ss.pic||null;rpConnect()}else rpForm()}
 function rpUI(){const st=document.createElement('style');st.textContent=`
-body.rp #view{cursor:grab}body.rp #view.door{cursor:pointer}body.rp #view.grab{cursor:grabbing}
+body.rp #view{cursor:grab}body.rp #view.door{cursor:pointer}body.rp #view.grab{cursor:grabbing}body.rp.rpAim #view{cursor:crosshair}
+body.tv.rp #sndPanel:not([hidden]){display:block!important;position:fixed;top:auto;bottom:84px;right:50%;left:auto;transform:translateX(50%);max-height:calc(100vh - 110px);overflow:auto;z-index:12}
 #rpCard{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 30%,#232733,#0e0f13);padding:16px;overflow:auto}
 #rpCard .rpBox{width:min(420px,100%);background:#1c1f26;border:1px solid #323845;border-radius:14px;padding:22px 22px 18px;color:#e6e2d6;font:15px/1.45 'IBM Plex Sans',system-ui,sans-serif;box-shadow:0 20px 60px rgba(0,0,0,.5)}
 #rpCard h1{font:600 24px Cinzel,Georgia,serif;color:#f3dcab;margin:0 0 14px;text-align:center}
 #rpCard label{display:block;font-weight:600;margin:0 0 4px}#rpCard .sub{font-weight:600;display:block;margin:14px 0 6px}
 #rpCard input[type=text]{width:100%;box-sizing:border-box;font:inherit;padding:10px 12px;border-radius:8px;border:1px solid #3a4150;background:#12141a;color:#fff}
 #rpCard .picRow{display:flex;gap:14px;align-items:center}#rpCard canvas{width:110px;height:110px;border-radius:50%;background:#3f8f4f;flex:none;touch-action:none;cursor:grab;box-shadow:0 0 0 3px #e8f5d8,0 0 0 5px #14110c}
-#rpCard button{font:inherit;padding:9px 14px;border-radius:8px;border:1px solid #3a4150;background:#252a33;color:#e6e2d6;cursor:pointer}#rpCard button.primary{background:#c99a4b;border-color:#c99a4b;color:#1a1408;font-weight:600}
-#rpCard .acts{display:flex;flex-direction:column;gap:8px}#rpCard .hint{font-size:12.5px;color:#9d998c;margin:6px 0 0}
+#rpCard button,.rpPop button{font:inherit;padding:9px 14px;border-radius:8px;border:1px solid #3a4150;background:#252a33;color:#e6e2d6;cursor:pointer}#rpCard button.primary,.rpPop button.primary{background:#c99a4b;border-color:#c99a4b;color:#1a1408;font-weight:600}
+#rpCard .acts{display:flex;flex-direction:column;gap:8px}#rpCard .hint,.rpPop .hint{font-size:12.5px;color:#9d998c;margin:6px 0 0}
 #rpCard #rpJoin{width:100%;margin-top:18px;padding:12px;font-size:17px}#rpCard .stat{margin:14px 0 0;text-align:center;color:#f3dcab;min-height:1.4em}#rpCard .stat.bad{color:#ffb4a8}
-#rpBar{position:fixed;left:50%;bottom:max(12px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:9;display:flex;gap:6px;align-items:center;background:rgba(24,27,34,.94);border:1px solid #323845;border-radius:14px;padding:6px;font:14px 'IBM Plex Sans',system-ui,sans-serif;color:#e6e2d6}
-#rpBar button{font:inherit;min-width:46px;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid #3a4150;background:#252a33;color:#e6e2d6;cursor:pointer}
-#rpBar .me{display:flex;align-items:center;gap:7px;padding:0 10px;max-width:40vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rpBar{position:fixed;left:50%;bottom:max(10px,env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;z-index:9;display:flex;flex-wrap:wrap;justify-content:center;gap:5px;align-items:center;background:rgba(24,27,34,.94);border:1px solid #323845;border-radius:14px;padding:5px;font:14px 'IBM Plex Sans',system-ui,sans-serif;color:#e6e2d6;max-width:calc(100vw - 16px);box-sizing:border-box}
+#rpBar button{font:inherit;min-width:44px;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid #3a4150;background:#252a33;color:#e6e2d6;cursor:pointer}
+#rpBar button.on{background:#c99a4b;border-color:#c99a4b;color:#1a1408;font-weight:600}#rpBar button.hot{border-color:#c99a4b;color:#f3dcab}
+#rpBar .me{display:flex;align-items:center;gap:7px;padding:0 8px;max-width:30vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #rpBar .dot{width:9px;height:9px;border-radius:50%;background:#5fd07a;flex:none}#rpBar .dot.off{background:#d0a35f}
 #rpChip{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:9;background:#2b2416;border:1px solid #c99a4b;color:#f3dcab;padding:6px 12px;border-radius:8px;font:14px 'IBM Plex Sans',system-ui,sans-serif}
+body.cbOn #rpChip{top:auto;bottom:130px}
+body.rp #toast{bottom:auto;top:max(12px,env(safe-area-inset-top))}body.rp.cbOn #toast{top:auto;bottom:130px}
+#rpSnd{position:fixed;right:12px;top:12px;z-index:9;font:600 14px 'IBM Plex Sans',system-ui,sans-serif;padding:9px 14px;border-radius:10px;border:1px solid #c99a4b;background:#2b2416;color:#f3dcab;cursor:pointer}
+.rpPop{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:10;width:min(380px,calc(100vw - 20px));box-sizing:border-box;background:#1c1f26;border:1px solid #323845;border-radius:12px;padding:12px 14px;color:#e6e2d6;font:14px/1.4 'IBM Plex Sans',system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.rpPop h3{margin:0 0 8px;font:600 16px Cinzel,Georgia,serif;color:#f3dcab}.rpPop .row{display:flex;gap:8px;align-items:center;margin:6px 0;flex-wrap:wrap}
+.rpPop select,.rpPop input{font:inherit;padding:8px;border-radius:8px;border:1px solid #3a4150;background:#12141a;color:#fff;min-height:40px;box-sizing:border-box}.rpPop select{flex:1;min-width:0}.rpPop input[type=number]{width:84px}
+.rpPop .mine{display:flex;align-items:center;gap:6px;justify-content:space-between;margin:3px 0}
+#rpInit{top:50%;bottom:auto;transform:translate(-50%,-50%);text-align:center}#rpInit input{font-size:22px;width:110px;text-align:center}
 `;document.head.appendChild(st);
   const card=mkEl('div');card.id='rpCard';card.innerHTML=`<div class="rpBox"><h1>Join the table</h1>
 <div id="rpForm"><label for="rpName">Character name</label><input type="text" id="rpName" maxlength="24" autocomplete="off" spellcheck="false" placeholder="e.g. Aria">
@@ -12522,15 +12724,29 @@ body.rp #view{cursor:grab}body.rp #view.door{cursor:pointer}body.rp #view.grab{c
 <p class="stat" id="rpStat"></p><div style="text-align:center"><button type="button" id="rpAgain" hidden>Join again</button></div></div>`;
   document.body.appendChild(card);
   const bar=mkEl('div');bar.id='rpBar';bar.hidden=true;
-  const me=mkEl('span','me'),dot=mkEl('span','dot'),nm=mkEl('span');nm.id='rpMe';me.append(dot,nm);dot.id='rpDot';
-  const b=(t,ti,f)=>{const x=mkEl('button',null,t);x.title=ti;x.onclick=f;return x};
-  bar.append(me,b('Find me','Centre the view on your character',()=>rpCentre(false)),b('−','Zoom out',()=>{setZoom(zoom/1.25);}),b('+','Zoom in',()=>{setZoom(zoom*1.25)}),b('⛶','Full screen',toggleFull));
-  document.body.appendChild(bar);const chip=mkEl('div');chip.id='rpChip';chip.hidden=true;document.body.appendChild(chip);
-  setInterval(()=>{if(!RPS.joined||RPS.ended)return;rpSend({t:'hb'});if(RPS.conn&&RPS.conn.open&&Date.now()-RPS.lastRx>16000){const c=RPS.conn;RPS.conn=null;try{c.close()}catch(e){}rpFail()}},5000);
+  const me=mkEl('span','me'),dot=mkEl('span','dot'),nm=mkEl('span');nm.id='rpMe';dot.id='rpDot';me.append(dot,nm);
+  const b=(id,t,ti,f)=>{const x=mkEl('button',null,t);x.id=id;x.title=ti;x.onclick=f;return x};
+  bar.append(me,
+    b('rpMove','Move','Drag your token; tap a door, chest or stairs next to you to use it',()=>rpMode('move')),
+    b('rpSpellB','Spell','Cast a spell area',()=>rpMode(RPS.mode==='spell'?'move':'spell')),
+    b('rpRulerB','Ruler','Drag to measure',()=>rpMode(RPS.mode==='ruler'?'move':'ruler')),
+    b('rpPingB','Ping','Tap a spot to show everyone',()=>rpMode(RPS.mode==='ping'?'move':'ping')),
+    b('rpFind','Find me','Centre the view on your character',()=>rpCentre(false)),
+    b('rpDmv','DM View','Go to what the DM is looking at',()=>{if(RPS.dm)rpGlide(RPS.dm.r)}),
+    b('rpSndB','Sound','Your own sound settings',()=>{showSndPanel($('sndPanel').hidden);sfxCtx()}),
+    b('rpZo','−','Zoom out',()=>setZoom(zoom/1.25)),b('rpZi','+','Zoom in',()=>setZoom(zoom*1.25)),b('rpFs','⛶','Full screen',toggleFull));
+  document.body.appendChild(bar);$('rpDmv').hidden=true;
+  const chip=mkEl('div');chip.id='rpChip';chip.hidden=true;document.body.appendChild(chip);
+  const snd=mkEl('button',null,'Tap to enable sound');snd.id='rpSnd';snd.hidden=true;snd.onclick=()=>{sfxCtx();setTimeout(()=>{ambRefresh();rpSndChip()},150)};document.body.appendChild(snd);
+  setInterval(()=>{if(!RPS.joined||RPS.ended)return;rpSend({t:'hb'});if(RPS.conn&&RPS.conn.open&&Date.now()-RPS.lastRx>16000){const c=RPS.conn;RPS.conn=null;try{c.close()}catch(e){}rpFail()}rpSndChip()},5000);
+  setInterval(rpDmvSync,400);
+  // closing the sound panel: Esc / clicking the map; saving their settings in this browser only
+  view.addEventListener('pointerdown',()=>{if(!$('sndPanel').hidden)showSndPanel(false)});
   rpPointer()}
+function rpSndChip(){const b=$('rpSnd');if(!b)return;b.hidden=!(V.loaded&&SFX_ON&&(!SFX_CTX||SFX_CTX.state!=='running'))}
 function rpStat(t,bad){const s=$('rpStat');if(s){s.textContent=t||'';s.classList.toggle('bad',!!bad)}}
 function rpChip(t){const c=$('rpChip');if(!c)return;c.textContent=t||'';c.hidden=!t;const d=$('rpDot');if(d)d.classList.toggle('off',!!t)}
-function rpShowCard(form){$('rpCard').hidden=false;$('rpForm').hidden=!form;$('rpAgain').hidden=true;$('rpBar').hidden=true;rpChip('')}
+function rpShowCard(form){$('rpCard').hidden=false;$('rpForm').hidden=!form;$('rpAgain').hidden=true;$('rpBar').hidden=true;rpChip('');rpPop(null)}
 // the character form: name + optional picture, cropped to a circle (drag to move it), 256×256, under 100 KB
 function rpForm(){rpShowCard(true);rpStat('');const nm=$('rpName'),cv=$('rpPrev'),g=cv.getContext('2d'),P={img:null,s:1,ox:0,oy:0};
   const out=()=>{const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');if(P.img)x.drawImage(P.img,P.ox,P.oy,P.img.naturalWidth*P.s,P.img.naturalHeight*P.s);return c};
@@ -12547,6 +12763,7 @@ function rpForm(){rpShowCard(true);rpStat('');const nm=$('rpName'),cv=$('rpPrev'
   cv.onpointerup=cv.onpointercancel=()=>{dg=null};
   const enc=()=>{if(!P.img)return null;const c=out();for(const q of[.8,.7,.6,.5,.4]){let d=c.toDataURL('image/webp',q);if(!/^data:image\/webp/.test(d))d=c.toDataURL('image/jpeg',q);if(d.length<=136000)return d}return null};
   $('rpJoin').onclick=()=>{const n=nm.value.replace(/\s+/g,' ').trim().slice(0,24);if(!n){rpStat('Give your character a name.',true);nm.focus();return}
+    sfxCtx();   // the Join tap lets the browser play sound
     const u=new Uint8Array(24);crypto.getRandomValues(u);RPS.pid=Array.from(u,x=>'abcdefghijklmnopqrstuvwxyz0123456789'[x%36]).join('');RPS.name=n;RPS.pic=enc();
     try{sessionStorage.setItem('tme-rp-'+RP.code,JSON.stringify({pid:RPS.pid,name:RPS.name,pic:RPS.pic}))}catch(e){}rpConnect()};
   nm.onkeydown=e=>{if(e.key==='Enter')$('rpJoin').click()};prev();setTimeout(()=>nm.focus(),50)}
@@ -12567,49 +12784,127 @@ function rpFail(){if(RPS.ended)return;clearTimeout(RPS.rt);const n=RPS.tries++,m
   else rpStat('Couldn’t connect to the DM yet. Check that the DM’s viewer is open with Remote screens ticked and that the link is the latest one. Some work or school networks block direct connections; try another network if it keeps failing. Trying again…',true);
   RPS.rt=setTimeout(()=>{if(RPS.ended)return;if(!RPS.peer||RPS.peer.destroyed)rpConnect();else if(RPS.peer.disconnected){try{RPS.peer.reconnect()}catch(e){}rpDial()}else rpDial()},ms)}
 function rpEnd(why){RPS.ended=true;RPS.joined=false;clearTimeout(RPS.rt);const c=RPS.conn;RPS.conn=null;try{c&&c.close()}catch(e){}try{RPS.peer&&RPS.peer.destroy()}catch(e){}RPS.peer=null;
-  try{sessionStorage.removeItem('tme-rp-'+RP.code)}catch(e){}
+  try{sessionStorage.removeItem('tme-rp-'+RP.code)}catch(e){}ambStop();
   rpShowCard(false);const T={ended:'The DM has ended the session.',removed:'The DM removed you from the table.',newlink:'The DM made a new link for this session. Ask them for it.',version:'Please refresh this page: the DM is using a different version of the app.'};
   rpStat(T[why]||T.ended,why==='version');const a=$('rpAgain');a.hidden=false;
   if(why==='version'){a.textContent='Refresh';a.onclick=()=>location.reload()}else if(why==='newlink'){a.hidden=true}else{a.textContent='Join again';a.onclick=()=>rpForm()}}
+// sounds a player hears come from what they see happen (their own speakers, their own Sound settings); nothing from places they can't see
+const rpSeen=(x,y)=>cellVisible(x,y);
+function rpDoorSeen(o){const a=o.rot*Math.PI/180,nx=-Math.sin(a)*CELL*.45,ny=Math.cos(a)*CELL*.45;return rpSeen(o.x+nx,o.y+ny)||rpSeen(o.x-nx,o.y-ny)}
+function rpStateSfx(S){if(!V.loaded||S.id!==TV.mapId)return;const me=(S.tokens||[]).find(t=>t.id===RPS.tok),old=RPS.tok&&tokById(RPS.tok);
+  if(me&&old&&me.lv!==old.lv){travelSfx({type:'stairs',x:me.x,y:me.y},me.lv>old.lv);RPS.lvMoved=1}
+  if(S.lvl===state.cur){const was=V.open,now=new Set(S.open||[]);
+    for(const i of new Set([...was,...now])){if(was.has(i)===now.has(i))continue;const o=state.objects[i];if(!o)continue;const op=now.has(i);
+      if(CHESTS.has(o.type)){if(rpSeen(o.x,o.y))chestSfx(op)}else if(rpDoorSeen(o))doorSfx(o,op)}}
+  const ids=new Set();for(const T of S.tpls||[]){ids.add(T.id);if(RPS.tplSeen&&!RPS.tplSeen.has(T.id)&&T.lv===S.lvl){const O=T.tok?(S.tokens||[]).find(t=>t.id===T.tok)||T:T;if(S.lvl!==state.cur||rpSeen(O.x,O.y))fxSound(T)}}RPS.tplSeen=ids}
 function rpRecv(m){if(!m||typeof m!=='object'||typeof m.t!=='string')return;
   switch(m.t){
     case'hb':return;
     case'end':rpEnd(m.why);return;
     case'welcome':RPS.joined=true;RPS.tok=typeof m.tok==='string'?m.tok:null;rpChip('');$('rpMe').textContent=RPS.name;if(!V.loaded)rpStat('Waiting for the DM to open the map…');return;
     case'nomap':if(!V.loaded){rpShowCard(false);rpStat('Waiting for the DM to open the map…')}return;
-    case'pic':picSet(m.id,m.d);draw();return;
+    case'pic':picSet(m.id,m.d);cbRender();draw();return;
     case'map':rpMap(m);return;
+    case'msg':toast(String(m.m||''),true);return;
+    case'goto':if(m.r&&isFinite(m.r.w)){RPS.dm={r:m.r,lv:m.lv};if(m.bring&&V.loaded)rpGlide(m.r)}return;
+    case'prul':if(m.pts)PRUL.set(m.k,{pts:m.pts,lv:m.lv});else PRUL.delete(m.k);draw();return;
+    case'wls':if(V.loaded)wlSnd(m.k,{x:+m.x,y:+m.y},m.n);return;
     case'view':case'center':case'dmhello':return;
-    case'live':if(RPS.drag)m={...m,drag:RPS.drag};break;
-    case'state':if(!m.s||typeof m.s!=='object')return;break}
+    case'live':if(RPS.drag||RPS.aim)m={...m,drag:RPS.drag||m.drag,tpl:RPS.aim||m.tpl};break;
+    case'state':if(!m.s||typeof m.s!=='object')return;try{rpStateSfx(m.s)}catch(e){}break;
+    case'ping':if(V.loaded&&rpSeen(m.x,m.y))pingSfx();break;
+    case'spark':if(V.loaded&&!m.small&&rpSeen(m.x,m.y))sparkleSfx();break;
+    case'wxf':setTimeout(()=>{try{thunderSfx(Math.random()<.4)}catch(e){}},1200+Math.random()*2800);break}
   tvOnTv(m);
-  if(m.t==='state'&&V.loaded&&!RPS.centered&&RPS.tok&&tokById(RPS.tok))rpCentre(true)}
+  if(m.t==='trap'&&V.loaded){const o=state.objects[m.i];if(o&&rpSeen(o.x,o.y))trapSfx(trapKind(o).k)}
+  if(m.t==='state'&&V.loaded){if(!RPS.centered&&RPS.tok&&tokById(RPS.tok))rpCentre(true);
+    if(RPS.lvMoved){RPS.lvMoved=0;setTimeout(()=>{const t=RPS.tok&&tokById(RPS.tok),r=viewRect();if(t&&t.lv===state.cur&&!(t.x>r.x&&t.y>r.y&&t.x<r.x+r.w&&t.y<r.y+r.h))rpCentre(false)},450)}
+    if(!$('rpSpellP')||!$('rpSpellP').hidden)rpSpellList()}}
 function rpMap(m){if(typeof m.raw!=='string')return;if(m.raw===RPS.raw&&V.loaded&&TV.mapId===m.id)return;
   const same=V.loaded&&TV.mapId===m.id,keep=same?{zoom,panX,panY}:null;   // same map, something revealed: keep the view
-  TV.mapId=m.id;TV.sig='';TV.openSig='';RPS.raw=m.raw;
+  TV.mapId=m.id;TV.sig='';TV.openSig='';RPS.raw=m.raw;if(!same)RPS.tplSeen=null;
   if(!openMap(m.raw,m.name,{lvl:Number.isInteger(m.lvl)?m.lvl:0,tokens:same?V.tokens:[]}))return;
   $('mapName').hidden=true;if(keep){zoom=keep.zoom;panX=keep.panX;panY=keep.panY;viewChanged()}else RPS.centered=false;
-  $('rpCard').hidden=true;$('rpBar').hidden=false;draw()}
+  $('rpCard').hidden=true;$('rpBar').hidden=false;if(!RPS.tplSeen)RPS.tplSeen=new Set();rpSndChip();draw()}
 function rpCentre(first){const t=RPS.tok&&tokById(RPS.tok);if(!t){toast('Your character isn’t on the map right now.',true);return}
   if(t.lv!==state.cur){toast('Your character is on another level.',true);return}
   const cw=view.clientWidth,ch=view.clientHeight;if(first)zoom=Math.max(.2,Math.min(2.5,Math.min(cw,ch)/(11*CELL)));
   panX=cw/2-t.x*zoom;panY=ch/2-t.y*zoom;const c=CELL*zoom;panX=Math.round(panX/c)*c;panY=Math.round(panY/c)*c;RPS.centered=true;viewChanged()}
-function rpPointer(){const pts=new Map();let pinch=null;
-  view.addEventListener('pointerdown',e=>{if(!V.loaded||RPS.ended)return;try{view.setPointerCapture(e.pointerId)}catch(_){}const p=toWorldPt(e);pts.set(e.pointerId,p);
+// a short glide to a view rectangle (the DM's view), ending on whole squares
+function rpGlide(r){if(!r||!(r.w>0)||!(r.h>0))return;const cw=view.clientWidth,ch=view.clientHeight,z1=Math.max(.03,Math.min(8,Math.min(cw/r.w,ch/r.h)));
+  let x1=cw/2-(r.x+r.w/2)*z1,y1=ch/2-(r.y+r.h/2)*z1;const c=CELL*z1;x1=Math.round(x1/c)*c;y1=Math.round(y1/c)*c;
+  const z0=zoom,x0=panX,y0=panY,t0=performance.now(),D=matchMedia('(prefers-reduced-motion: reduce)').matches?0:420;cancelAnimationFrame(RPS.gl);
+  const step=()=>{const t=D?Math.min(1,(performance.now()-t0)/D):1,k=1-(1-t)**3;zoom=z0+(z1-z0)*k;panX=x0+(x1-x0)*k;panY=y0+(y1-y0)*k;viewChanged();if(t<1)RPS.gl=requestAnimationFrame(step)};step()}
+function rpDmvSync(){const b=$('rpDmv');if(!b)return;let far=false;if(V.loaded&&RPS.dm){const r=RPS.dm.r,v=viewRect(),d=Math.hypot(r.x+r.w/2-(v.x+v.w/2),r.y+r.h/2-(v.y+v.h/2))/CELL,q=Math.max(r.w,v.w)/Math.max(1,Math.min(r.w,v.w));far=d>RP_DMV||q>1.5}
+  if(b.hidden===far)b.hidden=!far;const T=$('rpBar');if(T){for(const[id,k]of[['rpMove','move'],['rpSpellB','spell'],['rpRulerB','ruler'],['rpPingB','ping']]){const x=$(id);if(x)x.classList.toggle('on',RPS.mode===k)}}}
+function rpMode(m){RPS.mode=m;RPS.aim=null;if(LIVE)LIVE={...LIVE,tpl:null};PRUL.delete('me');document.body.classList.toggle('rpAim',m==='spell'||m==='ping'||m==='ruler');
+  rpPop(m==='spell'?'spell':null);rpDmvSync();if(m==='ping')toast('Tap a spot to ping it for everyone.',true);else if(m==='ruler')toast('Drag to measure.',true);else if(m==='spell')toast('Pick a spell, then tap the map to place it and drag to aim.',true);draw()}
+// small pop-ups above the toolbar: spells, and the Cast / Cancel bar while aiming
+function rpPop(which){for(const id of['rpSpellP','rpCastP'])if($(id))$(id).hidden=true;if(which==='spell')rpSpellPanel();else if(which==='cast')rpCastBar()}
+function rpSpellPanel(){let P=$('rpSpellP');if(!P){P=mkEl('div','rpPop');P.id='rpSpellP';document.body.appendChild(P)}P.hidden=false;P.textContent='';P.append(mkEl('h3',null,'Spell'));
+  const S=RPS.spell,r1=mkEl('div','row'),sel=mkEl('select');sel.setAttribute('aria-label','Spell');const grp={};
+  SPELLS.forEach((sp,i)=>{if(sp[5]&&FX[sp[5]]&&FX[sp[5]].move)return;const gn=sp[5]&&FX[sp[5]]?FX[sp[5]].g:'Damage';let og=grp[gn];if(!og){og=document.createElement('optgroup');og.label=gn;grp[gn]=og;sel.append(og)}
+    const o=mkEl('option',null,sp[0]+' · '+sp[2]+' ft '+sp[1]);o.value=i;if(S.nm===sp[0])o.selected=true;og.append(o)});
+  const oc=mkEl('option',null,'Other shape…');oc.value='custom';if(!S.nm)oc.selected=true;sel.append(oc);
+  sel.onchange=()=>{const sp=SPELLS[+sel.value];if(sel.value==='custom'){RPS.spell={...S,nm:'',fx:null}}else if(sp)RPS.spell={nm:sp[0],sh:sp[1],ft:sp[2],w:sp[3],dmg:sp[4],fx:sp[5]||null};rpSpellPanel()};r1.append(sel);P.append(r1);
+  if(!S.nm){const r2=mkEl('div','row');for(const[k,l]of SHAPES){const b=mkEl('button',S.sh===k?'primary':null,l);b.onclick=()=>{RPS.spell={...S,sh:k};rpSpellPanel()};r2.append(b)}P.append(r2)}
+  const r3=mkEl('div','row'),lab=mkEl('label',null,S.sh==='sphere'||S.sh==='cylinder'||S.sh==='emanation'?'Radius (ft)':S.sh==='cube'||S.sh==='square'?'Side (ft)':'Length (ft)'),ft=mkEl('input');ft.type='number';ft.min=5;ft.max=300;ft.step=5;ft.value=S.ft;
+  ft.onchange=()=>{const v=Math.round((+ft.value||5)/5)*5;RPS.spell={...RPS.spell,ft:Math.max(5,Math.min(300,v))}};r3.append(lab,ft);P.append(r3);
+  P.append(mkEl('p','hint',S.sh==='cone'||S.sh==='line'?'It starts at your token: tap the map and drag to aim.':S.sh==='emanation'?'It spreads out from your token: tap the map to cast it.':'Tap where it goes (anywhere you can see), drag to aim, then Cast.'));
+  const L=mkEl('div');L.id='rpMine';P.append(L);rpSpellList()}
+function rpSpellList(){const L=$('rpMine');if(!L)return;L.textContent='';const mine=V.tpls.filter(T=>T.own===RPS.tok);if(!mine.length)return;L.append(mkEl('p','hint','Your spells on the map:'));
+  for(const T of mine){const r=mkEl('div','mine'),x=mkEl('button',null,'Remove');x.onclick=()=>rpSend({t:'spellDel',id:T.id});r.append(mkEl('span',null,(T.nm||T.sh)+' · '+T.ft+' ft'),x);L.append(r)}}
+function rpCastBar(){let P=$('rpCastP');if(!P){P=mkEl('div','rpPop');P.id='rpCastP';document.body.appendChild(P)}P.hidden=false;P.textContent='';
+  const r=mkEl('div','row'),c=mkEl('button','primary','Cast'),x=mkEl('button',null,'Cancel');c.style.flex=x.style.flex='1';
+  c.onclick=()=>{const T=RPS.aim;if(!T)return;rpSend({t:'spell',T:{sh:T.sh,x:T.x,y:T.y,ang:T.ang,ft:T.ft,w:T.w,dmg:T.dmg,nm:T.nm,fx:T.fx||null}});RPS.aim=null;if(LIVE)LIVE={...LIVE,tpl:null};rpMode('move')};
+  x.onclick=()=>{RPS.aim=null;if(LIVE)LIVE={...LIVE,tpl:null};rpPop('spell');draw()};r.append(c,x);P.append(mkEl('p','hint',(RPS.aim&&RPS.aim.nm||'Spell')+': drag to adjust, then Cast.'),r)}
+function rpAimAt(p,first){const t=RPS.tok&&tokById(RPS.tok);if(!t||t.lv!==state.cur){toast('Your character isn’t on this level.',true);return false}const S=RPS.spell;
+  const atTok=S.sh==='cone'||S.sh==='line'||S.sh==='emanation';let T=RPS.aim;
+  if(first||!T){T={id:'aim',lv:state.cur,sh:S.sh,x:t.x,y:t.y,ang:0,ft:S.ft,w:S.w||5,dmg:S.dmg,nm:S.nm};if(S.fx)T.fx=S.fx;if(S.sh==='emanation')T.tok=t.id;
+    if(!atTok){const q=fxSnap(T,p);T.x=q[0];T.y=q[1]}RPS.aim=T}
+  if(atTok){if(S.sh!=='emanation')T.ang=Math.atan2(p.y-t.y,p.x-t.x)}
+  else if(S.sh==='cube'&&!first){const dx=p.x-T.x,dy=p.y-T.y;if(Math.hypot(dx,dy)>CELL*.3)T.ang=Math.atan2(dy,dx)}
+  else if(S.sh!=='cube'){const q=fxSnap(T,p);T.x=q[0];T.y=q[1]}
+  LIVE={...(LIVE||{}),tpl:T};draw();return true}
+// initiative: the DM started combat and wants this player's roll
+function rpInitPrompt(P){const need=!!(P&&P.need&&RPS.tok&&P.need.includes(RPS.tok));let D=$('rpInit');
+  if(!need){RPS.initSent=false;if(D)D.hidden=true;return}if(RPS.initSent){if(D)D.hidden=true;return}
+  if(!D){D=mkEl('div','rpPop');D.id='rpInit';document.body.appendChild(D)}if(!D.hidden&&D.firstChild)return;D.hidden=false;D.textContent='';
+  const inp=mkEl('input');inp.type='number';inp.min=-10;inp.max=60;inp.setAttribute('aria-label','Your initiative');const ok=mkEl('button','primary','Done');
+  const go=()=>{if(inp.value==='')return;rpSend({t:'init',v:+inp.value});RPS.initSent=true;D.hidden=true;toast('Initiative sent.',true)};ok.onclick=go;inp.onkeydown=e=>{if(e.key==='Enter')go()};
+  const r=mkEl('div','row');r.style.justifyContent='center';r.append(inp,ok);D.append(mkEl('h3',null,'Roll initiative'),mkEl('p','hint','Roll your initiative and type the total.'),r);setTimeout(()=>inp.focus(),50)}
+function rpPointer(){const pts=new Map();let pinch=null,hold=0;
+  const setHover=p=>{if(RPS.mode!=='move'){if(hoverDoor>=0||hoverChest>=0||hoverLink>=0){hoverDoor=hoverChest=hoverLink=-1;draw()}return}
+    const t=tokAt(p),mine=!!(t&&t.id===RPS.tok),h=t?-1:doorAt(p),hl=t||h>=0?-1:linkAt(p),hlt=hl>=0?linkTarget(state.objects[hl],p):undefined,hc=t||h>=0||hl>=0?-1:chestAt(p);
+    if(h!==hoverDoor||hl!==hoverLink||hlt!==hoverLinkT||hc!==hoverChest){hoverDoor=h;hoverLink=hl;hoverLinkT=hlt;hoverChest=hc;draw()}view.classList.toggle('door',mine||h>=0||hl>=0||hc>=0)};
+  const use=p=>{const i=doorAt(p),li=i>=0?-1:linkAt(p),ci=i>=0||li>=0?-1:chestAt(p),k=i>=0?i:li>=0?li:ci;if(k<0)return false;rpSend({t:'use',i:k,x:p.x,y:p.y});return true};
+  view.addEventListener('pointerdown',e=>{if(!V.loaded||RPS.ended)return;try{view.setPointerCapture(e.pointerId)}catch(_){}const p=toWorldPt(e);pts.set(e.pointerId,p);clearTimeout(hold);
     if(pts.size===2){if(RPS.ptr&&RPS.ptr.tok){RPS.drag=null;if(LIVE)LIVE={...LIVE,drag:null}}RPS.ptr=null;const[a,b]=[...pts.values()];pinch={d:Math.hypot(a.sx-b.sx,a.sy-b.sy)||1,z:zoom};return}
-    if(pts.size>2)return;const t=tokAt(p),mine=t&&t.id===RPS.tok?t:null;
-    RPS.ptr={id:e.pointerId,sx:p.sx,sy:p.sy,px:panX,py:panY,moved:false,tok:mine,t0:mine?[mine.x,mine.y]:null};cancelAnimationFrame(snapAnim)});
+    if(pts.size>2)return;const t=tokAt(p),mine=RPS.mode==='move'&&t&&t.id===RPS.tok?t:null;
+    const P=RPS.ptr={id:e.pointerId,sx:p.sx,sy:p.sy,px:panX,py:panY,moved:false,tok:mine,t0:mine?[mine.x,mine.y]:null,alt:e.altKey,mode:RPS.mode};cancelAnimationFrame(snapAnim);cancelAnimationFrame(RPS.gl);
+    if(P.mode==='spell'){{const S=RPS.spell.sh;P.aim=rpAimAt(p,!RPS.aim||!(S==='cone'||S==='line'||S==='emanation'))};if(P.aim)rpPop(null)}
+    else if(P.mode==='ruler'){const c=snapC(p);P.r0=c;PRUL.set('me',{pts:[c,c],lv:state.cur});draw()}
+    else if(P.mode==='move'&&!mine&&e.pointerType!=='mouse')hold=setTimeout(()=>{if(RPS.ptr===P&&!P.moved){P.held=1;rpSend({t:'ping',x:p.x,y:p.y})}},650)});   // tap and hold = ping
   view.addEventListener('pointermove',e=>{if(!V.loaded)return;const p=toWorldPt(e);if(pts.has(e.pointerId))pts.set(e.pointerId,p);
     if(pinch&&pts.size===2){const[a,b]=[...pts.values()],d=Math.hypot(a.sx-b.sx,a.sy-b.sy)||1;setZoom(pinch.z*d/pinch.d,(a.sx+b.sx)/2,(a.sy+b.sy)/2);return}
-    const P=RPS.ptr;if(!P||P.id!==e.pointerId){if(e.pointerType==='mouse'){const t=tokAt(p);view.classList.toggle('door',!!(t&&t.id===RPS.tok))}return}
-    const dx=p.sx-P.sx,dy=p.sy-P.sy;if(!P.moved&&Math.hypot(dx,dy)>6){P.moved=true;view.classList.add('grab')}if(!P.moved)return;
+    const P=RPS.ptr;if(!P||P.id!==e.pointerId){if(e.pointerType==='mouse')setHover(p);return}
+    const dx=p.sx-P.sx,dy=p.sy-P.sy;if(!P.moved&&Math.hypot(dx,dy)>6){P.moved=true;clearTimeout(hold);if(P.mode==='move')view.classList.add('grab')}if(!P.moved)return;
+    if(P.mode==='spell'&&P.aim){rpAimAt(p,false);return}
+    if(P.mode==='ruler'){const c=snapC(p);PRUL.set('me',{pts:[P.r0,c],lv:state.cur});const now=performance.now();if(now-RPS.rulAt>90){RPS.rulAt=now;rpSend({t:'ruler',pts:[P.r0,c]})}draw();return}
     if(P.tok){const t=P.tok,x=Math.max(0,Math.min(state.cols*CELL,p.x)),y=Math.max(0,Math.min(state.rows*CELL,p.y));RPS.drag={id:t.id,from:P.t0,to:snapTok(x,y,t.sz)};LIVE={...(LIVE||{}),drag:RPS.drag};
       const now=performance.now();if(now-RPS.dragAt>90){RPS.dragAt=now;rpSend({t:'drag',id:t.id,x,y})}draw();return}
     panX=P.px+dx;panY=P.py+dy;viewChanged()});
-  const up=e=>{pts.delete(e.pointerId);if(pts.size<2)pinch=null;const P=RPS.ptr;if(!P||P.id!==e.pointerId)return;RPS.ptr=null;view.classList.remove('grab');
-    if(P.tok){const D=RPS.drag;RPS.drag=null;if(LIVE)LIVE={...LIVE,drag:null};if(P.moved&&D&&e.type!=='pointercancel'){const t=P.tok;rpSend({t:'move',id:t.id,x:D.to[0],y:D.to[1]});t.x=D.to[0];t.y=D.to[1]}draw();return}
-    if(P.moved)snapPan(true)};
+  const up=e=>{pts.delete(e.pointerId);if(pts.size<2)pinch=null;clearTimeout(hold);const P=RPS.ptr;if(!P||P.id!==e.pointerId)return;RPS.ptr=null;view.classList.remove('grab');const p=toWorldPt(e),cancel=e.type==='pointercancel';
+    if(P.mode==='spell'){if(P.aim&&!cancel){if(RPS.spell.sh==='emanation'){rpCastBar();return}rpPop('cast')}return}
+    if(P.mode==='ruler'){PRUL.delete('me');rpSend({t:'ruler',pts:null});draw();return}
+    if(P.mode==='ping'){if(!P.moved&&!cancel)rpSend({t:'ping',x:p.x,y:p.y});else if(P.moved)snapPan(true);return}
+    if(P.tok){const D=RPS.drag;RPS.drag=null;if(LIVE)LIVE={...LIVE,drag:null};if(P.moved&&D&&!cancel){const t=P.tok;rpSend({t:'move',id:t.id,x:D.to[0],y:D.to[1]});t.x=D.to[0];t.y=D.to[1]}draw();return}
+    if(P.moved){snapPan(true);return}if(cancel||P.held)return;
+    if(P.alt){rpSend({t:'ping',x:p.x,y:p.y});return}
+    use(p)};
   view.addEventListener('pointerup',up);view.addEventListener('pointercancel',up);
+  view.addEventListener('pointerleave',()=>{if(hoverDoor>=0||hoverChest>=0||hoverLink>=0){hoverDoor=hoverChest=hoverLink=-1;view.classList.remove('door');draw()}});
+  window.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('sndPanel').hidden)showSndPanel(false);else if(RPS.mode!=='move')rpMode('move')}});
   let vw=view.clientWidth,vh=view.clientHeight;   // phone turned / window resized: keep the same spot in the middle
   window.addEventListener('resize',()=>{const w=view.clientWidth,h=view.clientHeight;if(V.loaded&&(w!==vw||h!==vh)){panX+=(w-vw)/2;panY+=(h-vh)/2;const c=CELL*zoom;panX=Math.round(panX/c)*c;panY=Math.round(panY/c)*c;viewChanged()}vw=w;vh=h});
   view.addEventListener('wheel',e=>{if(!V.loaded)return;const p=toWorldPt(e);setZoom(zoom*Math.exp(-e.deltaY*(e.ctrlKey?.01:.0015)),p.sx,p.sy)},{passive:false})}
